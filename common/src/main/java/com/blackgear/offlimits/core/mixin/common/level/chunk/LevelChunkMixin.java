@@ -125,7 +125,7 @@ public abstract class LevelChunkMixin {
         for (Heightmap.Types type : Heightmap.Types.values()) {
             String key = type.getSerializationKey();
             if (tag.contains(key, 12)) {
-                this.setHeightmap(type, this.offlimits$rebasePacketHeightmap(tag.getLongArray(key)));
+                ((LevelChunk) (Object) this).setHeightmap(type, this.offlimits$rebasePacketHeightmap(tag.getLongArray(key)));
             }
         }
 
