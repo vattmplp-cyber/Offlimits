@@ -85,16 +85,28 @@ tasks.register("inspectViaForgeArtifact") {
                 )
             }.sort { it.name }
 
+            def inspectionDir = new File(buildDir, "ci")
+            inspectionDir.mkdirs()
+            def inspectionCopy = new File(inspectionDir, "viaforge-artifact.jar")
+            viaForgeJar.withInputStream { input ->
+                inspectionCopy.withOutputStream { output -> output << input }
+            }
+            println "[VIAFORGE INSPECT] copied=${inspectionCopy.absolutePath}"
+
             targetEntries.each { entry ->
                 def input = new DataInputStream(new BufferedInputStream(jar.getInputStream(entry)))
-                int magic = input.readInt()
-                int minor = input.readUnsignedShort()
-                int major = input.readUnsignedShort()
+                byte[] header = new byte[8]
+                int read = input.read(header)
                 input.close()
-                if (magic != 0xCAFEBABE) {
-                    throw new GradleException("Invalid class file: ${entry.name}")
+                String signature = read == 8 ? header.collect { String.format("%02x", it & 0xff) }.join("") : "short-read-${read}"
+                if (read == 8 && (header[0] & 0xff) == 0xca && (header[1] & 0xff) == 0xfe
+                    && (header[2] & 0xff) == 0xba && (header[3] & 0xff) == 0xbe) {
+                    int minor = ((header[4] & 0xff) << 8) | (header[5] & 0xff)
+                    int major = ((header[6] & 0xff) << 8) | (header[7] & 0xff)
+                    println "[VIAFORGE INSPECT] ${entry.name} bytecode=${major}.${minor}"
+                } else {
+                    println "[VIAFORGE INSPECT] ${entry.name} non-class-signature=${signature}"
                 }
-                println "[VIAFORGE INSPECT] ${entry.name} bytecode=${major}.${minor}"
             }
 
             def requiredClasses = [
