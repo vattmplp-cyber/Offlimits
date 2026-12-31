@@ -36,8 +36,110 @@ dependencies {
 
     modImplementation "curse.maven:embeddium-908741:5322311"
 
+    // Compile against ViaForge without bundling it: the bridge is optional at runtime.
+    modCompileOnly "maven.modrinth:Z6se2s8f:fdBu54zP"
+
     common(project(path: ":common", configuration: "namedElements")) { transitive false }
     shadowCommon(project(path: ":common", configuration: "transformProductionForge")) { transitive = false }
+}
+
+/**
+ * Inspect the exact ViaForge/Maven artifact used by this build. This deliberately
+ * runs in CI (where Modrinth Maven is reachable) so mixin targets are based on
+ * the published binary, not guessed from source names.
+ */
+tasks.register("inspectViaForgeArtifact") {
+    doLast {
+        def viaForgeFiles = configurations.modCompileClasspath.files.findAll { file ->
+            if (!file.isFile() || !file.name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                return false
+            }
+            try {
+                def candidate = new java.util.jar.JarFile(file)
+                try {
+                    return candidate.getEntry("com/viaversion/viaforge/ViaForge.class") != null
+                } finally {
+                    candidate.close()
+                }
+            } catch (Exception ignored) {
+                return false
+            }
+        }
+
+        if (viaForgeFiles.size() != 1) {
+            throw new GradleException("Expected exactly one ViaForge jar on modCompileClasspath, found: ${viaForgeFiles}")
+        }
+
+        def viaForgeJar = viaForgeFiles.first()
+        println "[VIAFORGE INSPECT] artifact=${viaForgeJar.name} size=${viaForgeJar.length()}"
+
+        def jar = new java.util.jar.JarFile(viaForgeJar)
+        try {
+            def entries = Collections.list(jar.entries())
+            def keyEntries = entries.findAll { entry ->
+                !entry.directory && (
+                    entry.name.startsWith("com/viaversion/viaforge/") ||
+                    entry.name.startsWith("com/viaversion/viabackwards/protocol/v1_17to1_16_4/") ||
+                    entry.name.startsWith("com/viaversion/viaversion/api/type/types/chunk/ChunkType1_17")
+                )
+            }
+
+            def targetEntries = keyEntries.findAll { entry ->
+                entry.name.contains("BlockItemPacketRewriter1_17") ||
+                entry.name.contains("Protocol1_17To1_16_4") ||
+                entry.name.contains("ChunkType1_17") ||
+                entry.name.contains("ViaForgeCommon") ||
+                entry.name.contains("ViaDecodeHandler") ||
+                entry.name.contains("PacketWrapperImpl")
+            }.sort { it.name }
+
+            targetEntries.each { entry ->
+                def input = new DataInputStream(new BufferedInputStream(jar.getInputStream(entry)))
+                int magic = input.readInt()
+                int minor = input.readUnsignedShort()
+                int major = input.readUnsignedShort()
+                input.close()
+                if (magic != 0xCAFEBABE) {
+                    throw new GradleException("Invalid class file: ${entry.name}")
+                }
+                println "[VIAFORGE INSPECT] class=${entry.name} bytecode=${major}.${minor}"
+            }
+
+            def innerClasses = targetEntries.findAll {
+                it.name.contains("BlockItemPacketRewriter1_17$")
+            }
+            def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
+            innerClasses.each { entry ->
+                def className = entry.name.substring(0, entry.name.length() - ".class".length()).replace("/", ".")
+                println "[VIAFORGE JAVAP] ${className}"
+                def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", className)
+                    .redirectErrorStream(true)
+                    .start()
+                process.inputStream.withReader("UTF-8") { reader ->
+                    reader.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
+                }
+                int exitCode = process.waitFor()
+                if (exitCode != 0) {
+                    throw new GradleException("javap failed for ${className} with exit code ${exitCode}")
+                }
+            }
+
+            def requiredClasses = [
+                "com/viaversion/viaforge/ViaForge.class",
+                "com/viaversion/viaforge/common/ViaForgeCommon.class",
+                "com/viaversion/viabackwards/protocol/v1_17to1_16_4/Protocol1_17To1_16_4.class",
+                "com/viaversion/viabackwards/protocol/v1_17to1_16_4/rewriter/BlockItemPacketRewriter1_17.class",
+                "com/viaversion/viaversion/protocol/packet/PacketWrapperImpl.class"
+            ]
+            requiredClasses.each { name ->
+                if (jar.getEntry(name) == null) {
+                    throw new GradleException("Required ViaForge bundled class is missing: ${name}")
+                }
+            }
+        } finally {
+            jar.close()
+        }
+    }
 }
 
 processResources {
