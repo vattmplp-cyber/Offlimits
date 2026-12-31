@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
@@ -44,6 +45,7 @@ public final class ViaForgeBridge {
     private static final Logger LOGGER = LogManager.getLogger("offlimits");
     private static final Object LOCK = new Object();
     private static final AtomicLong WORLD_GENERATION = new AtomicLong();
+    private static final AtomicBoolean EMBEDDIUM_FAILURE_LOGGED = new AtomicBoolean();
     private static final Map<Long, PendingExtraChunk> PENDING = new ConcurrentHashMap<Long, PendingExtraChunk>();
     private static boolean loggedFirstNegativeApply;
 
@@ -411,7 +413,9 @@ public final class ViaForgeBridge {
         } catch (ClassNotFoundException ignored) {
             // Vanilla renderer only.
         } catch (Throwable throwable) {
-            LOGGER.error("[VIA BRIDGE] Embeddium section rebuild failed", throwable);
+            if (EMBEDDIUM_FAILURE_LOGGED.compareAndSet(false, true)) {
+                LOGGER.error("[VIA BRIDGE] Embeddium section rebuild failed", throwable);
+            }
         }
     }
 
