@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -34,6 +35,33 @@ public abstract class ViaLightCaptureMixin {
     @Inject(method = "lambda$register$0", at = @At("HEAD"), remap = false)
     private void offlimits$beginLightPacket(PacketWrapper wrapper, CallbackInfo ci) {
         this.offlimits$lightCallIndex = 0;
+    }
+
+
+    @Inject(
+        method = "lambda$register$0",
+        at = @At(
+            value = "INVOKE",
+            target = "Lcom/viaversion/viabackwards/protocol/v1_17to1_16_4/rewriter/BlockItemPacketRewriter1_17$3;writeLightArrays(Lcom/viaversion/viaversion/api/protocol/packet/PacketWrapper;Ljava/util/BitSet;III)V",
+            ordinal = 0
+        ),
+        locals = LocalCapture.CAPTURE_FAILHARD,
+        remap = false
+    )
+    private void offlimits$captureEmptyLightMasks(
+        PacketWrapper wrapper,
+        CallbackInfo ci,
+        EntityTracker tracker,
+        int startSectionIndex,
+        long[] skyLightMask,
+        long[] blockLightMask,
+        int legacySkyMask,
+        int legacyBlockMask,
+        long[] emptySkyLightMask,
+        long[] emptyBlockLightMask
+    ) {
+        ViaForgeBridge.captureEmptyLight(wrapper, emptySkyLightMask, true);
+        ViaForgeBridge.captureEmptyLight(wrapper, emptyBlockLightMask, false);
     }
 
     @Inject(method = "writeLightArrays", at = @At("HEAD"), remap = false)
