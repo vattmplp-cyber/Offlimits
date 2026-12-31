@@ -106,7 +106,93 @@ tasks.register("inspectViaForgeArtifact") {
             }
 
             def innerClasses = targetEntries.findAll {
-                it.name.contains("BlockItemPacketRewriter1_17$")
+                it.name.contains('BlockItemPacketRewriter1_17
+            }
+            def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
+            innerClasses.each { entry ->
+                def className = entry.name.substring(0, entry.name.length() - ".class".length()).replace("/", ".")
+                println "[VIAFORGE JAVAP] ${className}"
+                def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", className)
+                    .redirectErrorStream(true)
+                    .start()
+                process.inputStream.withReader("UTF-8") { reader ->
+                    reader.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
+                }
+                int exitCode = process.waitFor()
+                if (exitCode != 0) {
+                    throw new GradleException("javap failed for ${className} with exit code ${exitCode}")
+                }
+            }
+
+            def requiredClasses = [
+                "com/viaversion/viaforge/ViaForge.class",
+                "com/viaversion/viaforge/common/ViaForgeCommon.class",
+                "com/viaversion/viabackwards/protocol/v1_17to1_16_4/Protocol1_17To1_16_4.class",
+                "com/viaversion/viabackwards/protocol/v1_17to1_16_4/rewriter/BlockItemPacketRewriter1_17.class",
+                "com/viaversion/viaversion/protocol/packet/PacketWrapperImpl.class"
+            ]
+            requiredClasses.each { name ->
+                if (jar.getEntry(name) == null) {
+                    throw new GradleException("Required ViaForge bundled class is missing: ${name}")
+                }
+            }
+        } finally {
+            jar.close()
+        }
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+
+    filesMatching("META-INF/mods.toml") {
+        expand "version": project.version
+    }
+}
+
+shadowJar {
+    exclude "fabric.mod.json"
+
+    configurations = [project.configurations.shadowCommon]
+    archiveClassifier = "dev-shadow"
+}
+
+remapJar {
+    inputFile.set(shadowJar.archiveFile)
+    dependsOn shadowJar
+    archiveClassifier.set(null)
+}
+
+jar {
+    archiveClassifier.set("dev")
+}
+
+sourcesJar {
+    def commonSources = project(":common").sourcesJar
+    dependsOn commonSources
+    from commonSources.archiveFile.map { zipTree(it) }
+}
+
+components.java {
+    withVariantsFromConfiguration(project.configurations.shadowRuntimeElements) {
+        skip()
+    }
+}
+
+publishing {
+    publications {
+        mavenForge(MavenPublication) {
+            artifactId = rootProject.archives_base_name + "-" + project.name
+            from components.java
+        }
+    }
+
+    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+    repositories {
+        // Add repositories to publish to here.
+    }
+}
+)
             }
             def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
             innerClasses.each { entry ->
