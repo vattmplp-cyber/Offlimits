@@ -15,7 +15,6 @@
     "common.level.LevelReaderMixin",
     "common.level.carver.WorldCarverMixin",
     "common.level.chunk.ChunkAccessMixin",
-    "common.level.chunk.ChunkAccessPostProcessingMixin",
     "common.level.chunk.ChunkSerializerMixin",
     "common.level.chunk.LevelChunkMixin",
     "common.level.chunk.NoiseBasedChunkGeneratorMixin",

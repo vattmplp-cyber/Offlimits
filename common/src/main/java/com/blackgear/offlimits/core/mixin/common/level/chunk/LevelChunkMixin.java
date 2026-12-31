@@ -5,6 +5,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import it.unimi.dsi.fastutil.shorts.ShortList;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -154,4 +156,29 @@ public abstract class LevelChunkMixin {
     private int offlimits$createdSectionBottom(int y) {
         return y + Offlimits.INSTANCE.getMinBuildHeight();
     }
+
+    /**
+     * Concrete override of the IChunk default: its post-processing array is
+     * indexed relative to the configured minimum section, not absolute section Y.
+     */
+    public void markPosForPostprocessing(BlockPos pos) {
+        ShortList[] lists = ((LevelChunk) (Object) this).getPostProcessing();
+        int sectionIndex = Offlimits.INSTANCE.getSectionIndex(pos.getY());
+        if (sectionIndex >= 0 && sectionIndex < lists.length) {
+            ChunkAccess.getOrCreateOffsetList(lists, sectionIndex)
+                .add(ProtoChunk.packOffsetCoordinates(pos));
+        }
+    }
+
+    /**
+     * Concrete override of the IChunk default for already-packed block offsets.
+     */
+    public void addPackedPostProcess(short packedPos, int sectionY) {
+        ShortList[] lists = ((LevelChunk) (Object) this).getPostProcessing();
+        int sectionIndex = sectionY - Offlimits.INSTANCE.getMinSection();
+        if (sectionIndex >= 0 && sectionIndex < lists.length) {
+            ChunkAccess.getOrCreateOffsetList(lists, sectionIndex).add(packedPos);
+        }
+    }
+
 }

@@ -4,11 +4,14 @@ import com.blackgear.offlimits.Offlimits;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import it.unimi.dsi.fastutil.shorts.ShortList;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -121,4 +124,24 @@ public abstract class ProtoChunkMixin {
     private int offlimits$lightSectionIndex(int sectionY) {
         return sectionY - Offlimits.INSTANCE.getMinSection();
     }
+
+    @Overwrite
+    public void markPosForPostprocessing(BlockPos pos) {
+        ShortList[] lists = ((ProtoChunk) (Object) this).getPostProcessing();
+        int sectionIndex = Offlimits.INSTANCE.getSectionIndex(pos.getY());
+        if (sectionIndex >= 0 && sectionIndex < lists.length) {
+            ChunkAccess.getOrCreateOffsetList(lists, sectionIndex)
+                .add(ProtoChunk.packOffsetCoordinates(pos));
+        }
+    }
+
+    @Overwrite
+    public void addPackedPostProcess(short packedPos, int sectionY) {
+        ShortList[] lists = ((ProtoChunk) (Object) this).getPostProcessing();
+        int sectionIndex = sectionY - Offlimits.INSTANCE.getMinSection();
+        if (sectionIndex >= 0 && sectionIndex < lists.length) {
+            ChunkAccess.getOrCreateOffsetList(lists, sectionIndex).add(packedPos);
+        }
+    }
+
 }
