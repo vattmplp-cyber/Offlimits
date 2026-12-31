@@ -6,8 +6,6 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(ChunkAccess.class)
 public interface ChunkAccessMixin {
@@ -39,30 +37,4 @@ public interface ChunkAccessMixin {
         }
         return true;
     }
-    @ModifyArg(
-        method = "markPosForPostprocessing",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getOrCreateOffsetList([Lit/unimi/dsi/fastutil/shorts/ShortList;I)Lit/unimi/dsi/fastutil/shorts/ShortList;"
-        ),
-        index = 1,
-        require = 0
-    )
-    private int offlimits$postProcessingSection(int sectionY) {
-        return sectionY - Offlimits.INSTANCE.getMinSection();
-    }
-
-    @ModifyArg(
-        method = "addPackedPostProcess",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getOrCreateOffsetList([Lit/unimi/dsi/fastutil/shorts/ShortList;I)Lit/unimi/dsi/fastutil/shorts/ShortList;"
-        ),
-        index = 1,
-        require = 0
-    )
-    private int offlimits$packedPostProcessingSection(int sectionY) {
-        return sectionY - Offlimits.INSTANCE.getMinSection();
-    }
-
 }
