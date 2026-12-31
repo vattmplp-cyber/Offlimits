@@ -6,7 +6,6 @@ import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,7 +20,6 @@ public abstract class ViewAreaMixin {
     @Shadow protected int chunkGridSizeX;
     @Shadow protected int chunkGridSizeZ;
     @Shadow public ChunkRenderDispatcher.RenderChunk[] chunks;
-    @Shadow private int getChunkIndex(int x, int y, int z);
 
     @ModifyConstant(
         method = "setViewDistance",
@@ -76,7 +74,7 @@ public abstract class ViewAreaMixin {
 
         int x = Mth.positiveModulo(Mth.intFloorDiv(pos.getX(), 16), this.chunkGridSizeX);
         int z = Mth.positiveModulo(Mth.intFloorDiv(pos.getZ(), 16), this.chunkGridSizeZ);
-        int index = this.getChunkIndex(x, sectionIndex, z);
+        int index = (z * this.chunkGridSizeY + sectionIndex) * this.chunkGridSizeX + x;
         cir.setReturnValue(index >= 0 && index < this.chunks.length ? this.chunks[index] : null);
     }
 
@@ -99,7 +97,7 @@ public abstract class ViewAreaMixin {
 
         int wrappedX = Mth.positiveModulo(x, this.chunkGridSizeX);
         int wrappedZ = Mth.positiveModulo(z, this.chunkGridSizeZ);
-        int index = this.getChunkIndex(wrappedX, sectionIndex, wrappedZ);
+        int index = (wrappedZ * this.chunkGridSizeY + sectionIndex) * this.chunkGridSizeX + wrappedX;
         if (index >= 0 && index < this.chunks.length && this.chunks[index] != null) {
             this.chunks[index].setDirty(playerChanged);
         }
