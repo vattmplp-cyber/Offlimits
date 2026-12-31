@@ -65,8 +65,7 @@ abstract class ClonedChunkSectionMixin {
         method = "getChunkSection",
         at = @At("HEAD"),
         cancellable = true,
-        remap = false,
-        require = 0
+        remap = false
     )
     private static void offlimits$getChunkSection(
         LevelChunk chunk,
@@ -102,8 +101,7 @@ abstract class WorldSliceMixin {
             target = "Lnet/minecraft/core/SectionPos;getY()I",
             ordinal = 0
         ),
-        remap = false,
-        require = 0
+        remap = true
     )
     private static int offlimits$sectionArrayIndex(SectionPos origin) {
         int index = Offlimits.INSTANCE.getSectionIndexFromSectionY(origin.getY());
