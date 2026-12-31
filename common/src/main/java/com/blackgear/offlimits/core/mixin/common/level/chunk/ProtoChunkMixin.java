@@ -1,20 +1,24 @@
 package com.blackgear.offlimits.core.mixin.common.level.chunk;
 
 import com.blackgear.offlimits.Offlimits;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.ProtoChunk;
-import org.objectweb.asm.Opcodes;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import it.unimi.dsi.fastutil.shorts.ShortList;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ProtoChunk.class)
-public class ProtoChunkMixin {
+public abstract class ProtoChunkMixin {
     @ModifyConstant(
         method = "<init>(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/UpgradeData;[Lnet/minecraft/world/level/chunk/LevelChunkSection;Lnet/minecraft/world/level/chunk/ProtoTickList;Lnet/minecraft/world/level/chunk/ProtoTickList;)V",
         constant = @Constant(intValue = 16)
@@ -41,6 +45,62 @@ public class ProtoChunkMixin {
         return Offlimits.INSTANCE.getMaxBuildHeight();
     }
 
+    @Inject(
+        method = "getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;",
+        at = @At("HEAD"),
+        cancellable = true
+    )
+    private void offlimits$getBlockState(BlockPos pos, CallbackInfoReturnable<net.minecraft.world.level.block.state.BlockState> cir) {
+        int y = pos.getY();
+        if (y < Offlimits.INSTANCE.getMinBuildHeight() || y >= Offlimits.INSTANCE.getMaxBuildHeight()) {
+            cir.setReturnValue(Blocks.VOID_AIR.defaultBlockState());
+            return;
+        }
+        int index = Offlimits.INSTANCE.getSectionIndex(y);
+        LevelChunkSection[] sections = ((ProtoChunk) (Object) this).getSections();
+        if (index < 0 || index >= sections.length) {
+            cir.setReturnValue(Blocks.VOID_AIR.defaultBlockState());
+            return;
+        }
+        LevelChunkSection section = sections[index];
+        cir.setReturnValue(section == null || LevelChunkSection.isEmpty(section)
+            ? Blocks.AIR.defaultBlockState()
+            : section.getBlockState(pos.getX() & 15, y & 15, pos.getZ() & 15));
+    }
+
+    @Inject(
+        method = "getFluidState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/material/FluidState;",
+        at = @At("HEAD"),
+        cancellable = true
+    )
+    private void offlimits$getFluidState(BlockPos pos, CallbackInfoReturnable<FluidState> cir) {
+        int y = pos.getY();
+        if (y < Offlimits.INSTANCE.getMinBuildHeight() || y >= Offlimits.INSTANCE.getMaxBuildHeight()) {
+            cir.setReturnValue(Fluids.EMPTY.defaultFluidState());
+            return;
+        }
+        int index = Offlimits.INSTANCE.getSectionIndex(y);
+        LevelChunkSection[] sections = ((ProtoChunk) (Object) this).getSections();
+        if (index < 0 || index >= sections.length) {
+            cir.setReturnValue(Fluids.EMPTY.defaultFluidState());
+            return;
+        }
+        LevelChunkSection section = sections[index];
+        cir.setReturnValue(section == null || LevelChunkSection.isEmpty(section)
+            ? Fluids.EMPTY.defaultFluidState()
+            : section.getFluidState(pos.getX() & 15, y & 15, pos.getZ() & 15));
+    }
+
+    @ModifyVariable(
+        method = "setBlockState",
+        at = @At("STORE"),
+        ordinal = 0,
+        require = 0
+    )
+    private int offlimits$setBlockSectionIndex(int sectionY) {
+        return sectionY - Offlimits.INSTANCE.getMinSection();
+    }
+
     @ModifyArg(
         method = "getOrCreateSection",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;<init>(I)V"),
@@ -51,47 +111,14 @@ public class ProtoChunkMixin {
         return y + Offlimits.INSTANCE.getMinBuildHeight();
     }
 
-    @Redirect(
-        method = {"getBlockState", "getFluidState", "setBlockState"},
-        at = @At(value = "ARRAY", opcode = Opcodes.AALOAD),
+    @ModifyVariable(
+        method = "addLight(SI)V",
+        at = @At("HEAD"),
+        argsOnly = true,
+        ordinal = 0,
         require = 0
     )
-    private LevelChunkSection offlimits$getSection(LevelChunkSection[] sections, int sectionY) {
-        int index = Offlimits.INSTANCE.getSectionIndexFromSectionY(sectionY);
-        return index >= 0 && index < sections.length ? sections[index] : LevelChunk.EMPTY_SECTION;
-    }
-
-    @Redirect(
-        method = {"addLight", "markPosForPostprocessing", "addPackedPostProcess"},
-        at = @At(value = "ARRAY", opcode = Opcodes.AALOAD),
-        require = 0
-    )
-    private ShortList offlimits$getSectionLists(ShortList[] sections, int sectionY) {
-        int index = Offlimits.INSTANCE.getSectionIndexFromSectionY(sectionY);
-        return index >= 0 && index < sections.length ? sections[index] : null;
-    }
-
-    @Redirect(
-        method = {"addLight", "markPosForPostprocessing", "addPackedPostProcess"},
-        at = @At(value = "ARRAY", opcode = Opcodes.AASTORE),
-        require = 0
-    )
-    private void offlimits$setSectionLists(ShortList[] sections, int sectionY, ShortList value) {
-        int index = Offlimits.INSTANCE.getSectionIndexFromSectionY(sectionY);
-        if (index >= 0 && index < sections.length) {
-            sections[index] = value;
-        }
-    }
-
-    @Redirect(
-        method = "setBlockState",
-        at = @At(value = "ARRAY", opcode = Opcodes.AASTORE),
-        require = 0
-    )
-    private void offlimits$setSection(LevelChunkSection[] sections, int sectionY, LevelChunkSection section) {
-        int index = Offlimits.INSTANCE.getSectionIndexFromSectionY(sectionY);
-        if (index >= 0 && index < sections.length) {
-            sections[index] = section;
-        }
+    private int offlimits$lightSectionIndex(int sectionY) {
+        return sectionY - Offlimits.INSTANCE.getMinSection();
     }
 }

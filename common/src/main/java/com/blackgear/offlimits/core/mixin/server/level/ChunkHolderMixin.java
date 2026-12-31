@@ -6,12 +6,12 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.lighting.LevelLightEngine;
-import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class ChunkHolderMixin {
     @Mutable @Shadow @Final private ShortSet[] changedBlocksPerSection;
 
-    @org.spongepowered.asm.mixin.injection.Inject(
+    @Inject(
         method = "<init>",
         at = @At("TAIL")
     )
@@ -37,24 +37,14 @@ public class ChunkHolderMixin {
 
     @Redirect(
         method = "blockChanged",
-        at = @At(value = "ARRAY", opcode = Opcodes.AALOAD),
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/core/SectionPos;blockToSectionCoord(I)I"
+        ),
         require = 0
     )
-    private ShortSet offlimits$getChangedSection(ShortSet[] sections, int sectionY) {
-        int index = sectionY - Offlimits.INSTANCE.getMinSection();
-        return index >= 0 && index < sections.length ? sections[index] : null;
-    }
-
-    @Redirect(
-        method = "blockChanged",
-        at = @At(value = "ARRAY", opcode = Opcodes.AASTORE),
-        require = 0
-    )
-    private void offlimits$setChangedSection(ShortSet[] sections, int sectionY, ShortSet value) {
-        int index = sectionY - Offlimits.INSTANCE.getMinSection();
-        if (index >= 0 && index < sections.length) {
-            sections[index] = value;
-        }
+    private int offlimits$changedSectionIndex(int blockY) {
+        return Offlimits.INSTANCE.getSectionIndex(blockY);
     }
 
     @ModifyVariable(
