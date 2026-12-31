@@ -5,7 +5,6 @@ import me.jellysquid.mods.sodium.client.world.cloned.ClonedChunkSection;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -20,6 +19,8 @@ public abstract class ClonedChunkSectionMixin {
      * Embeddium 0.3.18 stores world section coordinates in SectionPos, but its
      * chunk section array is indexed from zero. Keep the position absolute for
      * all light/block-entity lookups and translate only at this array boundary.
+     * @author Offlimits
+     * @reason Embeddium indexes section arrays with absolute section coordinates.
      */
     @Overwrite(remap = false)
     private static LevelChunkSection getChunkSection(ChunkAccess chunk, SectionPos pos) {
@@ -41,6 +42,8 @@ public abstract class ClonedChunkSectionMixin {
      * init() expects the vanilla empty-section sentinel when getChunkSection
      * cannot produce a section. Convert the safe null result before the method
      * reaches its block-state and biome copies.
+     * @author Offlimits
+     * @reason A null section must be normalized to the empty-section sentinel.
      */
     @ModifyVariable(
         method = "init",
