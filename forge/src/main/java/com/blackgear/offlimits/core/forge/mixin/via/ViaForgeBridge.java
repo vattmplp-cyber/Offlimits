@@ -70,6 +70,7 @@ public final class ViaForgeBridge {
             return;
         }
 
+        final long generation = WORLD_GENERATION.get();
         final int minY = tracker.currentMinY();
         final int minSectionY = minY >> 4;
         final ChunkSection[] sections = chunk.getSections();
@@ -123,7 +124,6 @@ public final class ViaForgeBridge {
         }
 
         long key = ChunkPos.asLong(chunk.getX(), chunk.getZ());
-        long generation = WORLD_GENERATION.get();
         synchronized (LOCK) {
             if (generation != WORLD_GENERATION.get()) {
                 return;
@@ -165,6 +165,16 @@ public final class ViaForgeBridge {
     }
 
     public static void captureLight(PacketWrapper wrapper, int sourceBitIndex, byte[] bytes, boolean sky) {
+        captureLight(wrapper, sourceBitIndex, bytes, sky, WORLD_GENERATION.get());
+    }
+
+    private static void captureLight(
+        PacketWrapper wrapper,
+        int sourceBitIndex,
+        byte[] bytes,
+        boolean sky,
+        long generation
+    ) {
         if (wrapper == null) {
             return;
         }
@@ -186,24 +196,26 @@ public final class ViaForgeBridge {
             int chunkX = wrapper.get(Types.VAR_INT, 0);
             int chunkZ = wrapper.get(Types.VAR_INT, 1);
             boolean trustEdges = wrapper.get(Types.BOOLEAN, 0);
-            appendLight(chunkX, chunkZ, sectionY, sky, bytes, trustEdges);
+            appendLight(chunkX, chunkZ, sectionY, sky, bytes, trustEdges, generation);
         } catch (Throwable throwable) {
             LOGGER.error("[VIA BRIDGE] light capture failed", throwable);
         }
     }
 
     public static void captureBlockUpdate(int x, int y, int z, int modernBlockStateId) {
+        long generation = WORLD_GENERATION.get();
         if (y < Offlimits.INSTANCE.getMinBuildHeight() || y >= Offlimits.INSTANCE.getMaxBuildHeight()) {
             return;
         }
         int stateId = mapBlockState(modernBlockStateId);
-        appendOperation(x >> 4, z >> 4, new BlockSnapshot(x, y, z, stateId));
+        appendOperation(x >> 4, z >> 4, new BlockSnapshot(x, y, z, stateId), generation);
     }
 
     public static void captureSectionBlockUpdates(PacketWrapper wrapper, long packedSectionPosition, BlockChangeRecord[] changes) {
         if (wrapper == null || changes == null) {
             return;
         }
+        long generation = WORLD_GENERATION.get();
         int sectionY = (int) (packedSectionPosition << 44 >> 44);
         int chunkX = (int) (packedSectionPosition >> 42);
         int chunkZ = (int) (packedSectionPosition << 22 >> 42);
@@ -212,7 +224,7 @@ public final class ViaForgeBridge {
             int y = (sectionY << 4) + (change.getSectionY() & 15);
             int z = (chunkZ << 4) + (change.getSectionZ() & 15);
             if (y >= Offlimits.INSTANCE.getMinBuildHeight() && y < Offlimits.INSTANCE.getMaxBuildHeight()) {
-                appendOperation(chunkX, chunkZ, new BlockSnapshot(x, y, z, mapBlockState(change.getBlockId())));
+                appendOperation(chunkX, chunkZ, new BlockSnapshot(x, y, z, mapBlockState(change.getBlockId())), generation);
             }
         }
     }
@@ -226,9 +238,8 @@ public final class ViaForgeBridge {
         }
     }
 
-    private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges) {
+    private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges, long generation) {
         final long key = ChunkPos.asLong(chunkX, chunkZ);
-        final long generation = WORLD_GENERATION.get();
         synchronized (LOCK) {
             if (generation != WORLD_GENERATION.get()) {
                 return;
@@ -252,15 +263,15 @@ public final class ViaForgeBridge {
         if (emptyMask == null) {
             return;
         }
+        long generation = WORLD_GENERATION.get();
         java.util.BitSet bits = java.util.BitSet.valueOf(emptyMask);
         for (int bit = bits.nextSetBit(0); bit >= 0; bit = bits.nextSetBit(bit + 1)) {
-            captureLight(wrapper, bit, null, sky);
+            captureLight(wrapper, bit, null, sky, generation);
         }
     }
 
-    private static void appendOperation(int chunkX, int chunkZ, PendingOperation operation) {
+    private static void appendOperation(int chunkX, int chunkZ, PendingOperation operation, long generation) {
         final long key = ChunkPos.asLong(chunkX, chunkZ);
-        final long generation = WORLD_GENERATION.get();
         synchronized (LOCK) {
             if (generation != WORLD_GENERATION.get()) {
                 return;
