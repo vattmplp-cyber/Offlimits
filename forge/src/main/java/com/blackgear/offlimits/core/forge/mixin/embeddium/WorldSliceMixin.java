@@ -22,6 +22,8 @@ public abstract class WorldSliceMixin {
      * array lookup is converted to the zero-based section index; the neighbor
      * positions, bounding volume and cloned-cache keys remain absolute so
      * lighting data continues to use the correct negative section coordinates.
+     * @author Offlimits
+     * @reason The legacy prepare method indexes the chunk section array with absolute section Y.
      */
     @Overwrite(remap = false)
     public static ChunkRenderContext prepare(Level world, SectionPos origin, ClonedChunkSectionCache sectionCache) {
