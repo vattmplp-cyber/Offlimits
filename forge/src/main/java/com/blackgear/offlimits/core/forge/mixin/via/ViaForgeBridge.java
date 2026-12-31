@@ -131,7 +131,14 @@ public final class ViaForgeBridge {
                 pending = new PendingExtraChunk(generation);
                 PENDING.put(key, pending);
             }
-            pending.sections.clear();
+            if (chunk.isFullChunk()) {
+                // A new full chunk supersedes any queued partial data for this
+                // coordinate. Updates received after this packet will be merged
+                // back in before the client-thread chunk application.
+                pending.sections.clear();
+                pending.operations.clear();
+                pending.lights.clear();
+            }
             for (SectionSnapshot snapshot : snapshots) {
                 pending.sections.put(snapshot.sectionY, snapshot);
             }
