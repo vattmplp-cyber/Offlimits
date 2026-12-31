@@ -156,7 +156,7 @@ public final class ViaForgeBridge {
     }
 
     public static void captureLight(PacketWrapper wrapper, int sourceBitIndex, byte[] bytes, boolean sky) {
-        if (wrapper == null || bytes == null) {
+        if (wrapper == null) {
             return;
         }
         try {
@@ -218,7 +218,22 @@ public final class ViaForgeBridge {
     }
 
     private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges) {
-        appendOperation(chunkX, chunkZ, new LightSnapshot(sectionY, sky, bytes.clone(), trustEdges));
+        appendOperation(chunkX, chunkZ, new LightSnapshot(
+            sectionY,
+            sky,
+            bytes == null ? null : bytes.clone(),
+            trustEdges
+        ));
+    }
+
+    public static void captureEmptyLight(PacketWrapper wrapper, long[] emptyMask, boolean sky) {
+        if (emptyMask == null) {
+            return;
+        }
+        java.util.BitSet bits = java.util.BitSet.valueOf(emptyMask);
+        for (int bit = bits.nextSetBit(0); bit >= 0; bit = bits.nextSetBit(bit + 1)) {
+            captureLight(wrapper, bit, null, sky);
+        }
     }
 
     private static void appendOperation(int chunkX, int chunkZ, PendingOperation operation) {
@@ -340,7 +355,7 @@ public final class ViaForgeBridge {
             return;
         }
         LevelLightEngine lightEngine = chunk.getLightEngine();
-        DataLayer data = new DataLayer(snapshot.bytes.clone());
+        DataLayer data = snapshot.bytes == null ? new DataLayer() : new DataLayer(snapshot.bytes.clone());
         lightEngine.queueSectionData(
             snapshot.sky ? LightLayer.SKY : LightLayer.BLOCK,
             SectionPos.of(chunk.getPos(), sectionY),
