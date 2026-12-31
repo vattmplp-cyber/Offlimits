@@ -140,7 +140,7 @@ public class NoiseSampler {
         int noiseX = Math.floorDiv(x, this.chunkWidth);
         int noiseZ = Math.floorDiv(z, this.chunkWidth);
         int chunkY = Mth.intFloorDiv(this.minY, this.chunkHeight);
-        int noiseY = Mth.intFloorDiv(this.noiseSettings.height(), this.chunkHeight);
+        int noiseY = Mth.intFloorDiv(Offlimits.INSTANCE.getHeight(), this.chunkHeight);
         int minSurfaceLevel = Integer.MAX_VALUE;
         
         for(int localX = noiseX - 2; localX <= noiseX + 2; localX += 2) {

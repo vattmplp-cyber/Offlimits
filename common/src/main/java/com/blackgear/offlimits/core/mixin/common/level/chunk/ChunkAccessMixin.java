@@ -10,27 +10,31 @@ import org.spongepowered.asm.mixin.Shadow;
 @Mixin(ChunkAccess.class)
 public interface ChunkAccessMixin {
     @Shadow LevelChunkSection[] getSections();
-    
+
     /**
      * @author ItsBlackGear
-     * @reason we cannot modify the constant in an interface.
+     * @reason The vanilla default assumes a zero-based section array.
      */
     @Overwrite
     default boolean isYSpaceEmpty(int minY, int maxY) {
-        if (minY < Offlimits.INSTANCE.getMinBuildHeight()) {
-            minY = Offlimits.INSTANCE.getMinBuildHeight();
+        int bottom = Offlimits.INSTANCE.getMinBuildHeight();
+        int top = Offlimits.INSTANCE.getMaxBuildHeight();
+
+        minY = Math.max(minY, bottom);
+        maxY = Math.min(maxY, top - 1);
+        if (minY > maxY) {
+            return true;
         }
-        
-        if (maxY >= Offlimits.INSTANCE.getMaxBuildHeight()) {
-            maxY = Offlimits.INSTANCE.getMaxBuildHeight() - 1;
-        }
-        
-        for (int y = minY; y <= maxY; y+= 16) {
-            if (!LevelChunkSection.isEmpty(this.getSections()[Offlimits.INSTANCE.getSectionIndex(y)])) {
+
+        int minIndex = Offlimits.INSTANCE.getSectionIndex(minY);
+        int maxIndex = Offlimits.INSTANCE.getSectionIndex(maxY);
+        LevelChunkSection[] sections = this.getSections();
+
+        for (int index = minIndex; index <= maxIndex && index < sections.length; ++index) {
+            if (index >= 0 && !LevelChunkSection.isEmpty(sections[index])) {
                 return false;
             }
         }
-        
         return true;
     }
 }

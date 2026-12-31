@@ -3,16 +3,30 @@ package com.blackgear.offlimits.core.mixin.common.level;
 import com.blackgear.offlimits.Offlimits;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.Constant;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Level.class)
 public class LevelMixin {
-    @ModifyConstant(
+    @Inject(
         method = "isOutsideBuildHeight(I)Z",
-        constant = @Constant(intValue = 256)
+        at = @At("HEAD"),
+        cancellable = true
     )
-    private static int offlimits$isOutsideBuildHeight(int original) {
-        return Offlimits.INSTANCE.getMaxBuildHeight();
+    private static void offlimits$isOutsideBuildHeight(int y, CallbackInfoReturnable<Boolean> cir) {
+        cir.setReturnValue(y < Offlimits.INSTANCE.getMinBuildHeight()
+            || y >= Offlimits.INSTANCE.getMaxBuildHeight());
+    }
+
+    @Inject(
+        method = "isOutsideSpawnableHeight(I)Z",
+        at = @At("HEAD"),
+        cancellable = true,
+        require = 0
+    )
+    private static void offlimits$isOutsideSpawnableHeight(int y, CallbackInfoReturnable<Boolean> cir) {
+        cir.setReturnValue(y < Offlimits.INSTANCE.getMinBuildHeight()
+            || y >= Offlimits.INSTANCE.getMaxBuildHeight());
     }
 }

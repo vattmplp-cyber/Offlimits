@@ -16,13 +16,13 @@ public class WorldGenerationContext {
     
     public int getMinGenY() {
         return this.shouldGenerate()
-            ? Math.max(Offlimits.INSTANCE.getMinBuildHeight(), 0)
+            ? Offlimits.INSTANCE.getMinBuildHeight()
             : 0;
     }
     
     public int getGenDepth() {
         return this.shouldGenerate()
-            ? Math.min(Offlimits.INSTANCE.getMaxBuildHeight(), this.settings.noiseSettings().height())
+            ? Offlimits.INSTANCE.getHeight()
             : this.settings.noiseSettings().height();
     }
 }

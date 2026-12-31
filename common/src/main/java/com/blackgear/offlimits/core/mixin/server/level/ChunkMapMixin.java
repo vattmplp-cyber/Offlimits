@@ -1,5 +1,6 @@
 package com.blackgear.offlimits.core.mixin.server.level;
 
+import com.blackgear.offlimits.Offlimits;
 import net.minecraft.server.level.ChunkMap;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -12,6 +13,7 @@ public class ChunkMapMixin {
         constant = @Constant(intValue = 0x0000_FFFF)
     )
     private int offlimits$playerLoadedChunk(int original) {
-        return 0xFFFF_FFFF;
+        int count = Math.min(Offlimits.INSTANCE.getSectionsCount(), 32);
+        return count == 32 ? -1 : (1 << count) - 1;
     }
 }

@@ -105,7 +105,7 @@ public class OfflimitsChunkGenerator {
                 int startHeight = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, localX, localZ) + 1;
                 double noise = surfaceNoise.getSurfaceNoiseValue(noiseX, noiseZ, 0.0625, (double) localX * 0.0625) * 15.0;
                 
-                mutable.set(x, -64, z);
+                mutable.set(x, Offlimits.INSTANCE.getMinBuildHeight(), z);
                 
                 int preliminarySurfaceLevel = this.sampler.getPreliminarySurfaceLevel(mutable.getX(), mutable.getY(), mutable.getZ());
                 int minSurfaceLevel = preliminarySurfaceLevel - 16;
@@ -126,7 +126,7 @@ public class OfflimitsChunkGenerator {
         BiomeGenerationSettings generationSettings = biomeSource.getNoiseBiome(chunkPos.x << 2, 0, chunkPos.z << 2).getGenerationSettings();
         BitSet carvingMask = ((ProtoChunkAccessor) chunk).getCarvingMasks().computeIfAbsent(type, carving -> {
             if (context.shouldGenerate()) {
-                return new BitSet(98304);
+                return new BitSet(Offlimits.INSTANCE.getHeight() * 256);
             }
             
             return new BitSet(65536);
@@ -162,7 +162,7 @@ public class OfflimitsChunkGenerator {
         int chunkX = SectionPos.blockToSectionCoord(x);
         int chunkZ = SectionPos.blockToSectionCoord(z);
         
-        Aquifer aquifer = this.getAquifer(this.context.minY(), this.context.chunkCountY(), new ChunkPos(chunkX, chunkZ));
+        Aquifer aquifer = this.getAquifer(Mth.intFloorDiv(this.context.minY(), this.context.chunkHeight()), this.context.chunkCountY(), new ChunkPos(chunkX, chunkZ));
         
         for(int chunkY = this.context.chunkCountY() - 1; chunkY >= 0; --chunkY) {
             double noise000 = slices[0][chunkY];
@@ -178,7 +178,7 @@ public class OfflimitsChunkGenerator {
                 double noiseY = (double)i / (double)this.context.chunkHeight();
                 double density = Mth.lerp3(noiseY, noiseX, noiseZ, noise000, noise010, noise100, noise110, noise001, noise011, noise101, noise111);
                 int height = chunkY * this.context.chunkHeight() + i;
-                int y = height + this.context.minY() * this.context.chunkHeight();
+                int y = height + this.context.minY();
                 BlockState state = this.updateNoiseAndGenerateBaseState(Beardifier.NO_BEARDS, aquifer, NoiseModifier.PASSTHROUGH, x, y, z, density);
                 
                 if (states != null) {
@@ -195,7 +195,7 @@ public class OfflimitsChunkGenerator {
     }
     
     public void fillNoiseColumn(double[] slices, int x, int z) {
-        this.sampler.fillNoiseColumn(slices, x, z, this.settings.noiseSettings(), this.context.seaLevel(), this.context.minY(), this.context.chunkCountY());
+        this.sampler.fillNoiseColumn(slices, x, z, this.settings.noiseSettings(), this.context.seaLevel(), Mth.intFloorDiv(this.context.minY(), this.context.chunkHeight()), this.context.chunkCountY());
     }
     
     public void fillFromNoise(StructureFeatureManager featureManager, ChunkAccess chunk, int minY, int chunkCountY) {
@@ -208,7 +208,7 @@ public class OfflimitsChunkGenerator {
         int minBlockZ = pos.getMinBlockZ();
         
         Beardifier beardifier = new Beardifier(featureManager, chunk);
-        Aquifer aquifer = this.getAquifer(Offlimits.INSTANCE.getMinBuildHeight(), this.context.chunkCountY(), pos);
+        Aquifer aquifer = this.getAquifer(Mth.intFloorDiv(Offlimits.INSTANCE.getMinBuildHeight(), this.context.chunkHeight()), this.context.chunkCountY(), pos);
         NoiseInterpolator interpolator = new NoiseInterpolator(this.context.chunkCountX(), chunkCountY, this.context.chunkCountZ(), pos, this::fillNoiseColumn);
         List<NoiseInterpolator> interpolators = Lists.newArrayList(interpolator);
         

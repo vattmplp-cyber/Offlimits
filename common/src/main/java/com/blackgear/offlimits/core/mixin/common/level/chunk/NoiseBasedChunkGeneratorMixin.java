@@ -22,6 +22,7 @@ import net.minecraft.world.level.levelgen.synth.SurfaceNoise;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -42,7 +43,7 @@ public abstract class NoiseBasedChunkGeneratorMixin extends ChunkGenerator {
     @Shadow @Final private int chunkWidth;
     @Shadow @Final private int chunkHeight;
     @Shadow @Final private int chunkCountX;
-    @Shadow @Final private int chunkCountY;
+    @Mutable @Shadow @Final private int chunkCountY;
     @Shadow @Final private int chunkCountZ;
     
     @Shadow @Final protected Supplier<NoiseGeneratorSettings> settings;
@@ -77,7 +78,9 @@ public abstract class NoiseBasedChunkGeneratorMixin extends ChunkGenerator {
         CallbackInfo callback
     ) {
         this.noiseContext = new WorldGenerationContext(settings.get());
-        this.context = new ChunkGenContext(this.defaultBlock, this.defaultFluid, this.chunkCountX, this.chunkCountY, this.chunkCountZ, this.chunkWidth, this.chunkHeight, this.getSeaLevel());
+        int adjustedChunkCountY = Math.max(1, Mth.intFloorDiv(Offlimits.INSTANCE.getHeight(), this.chunkHeight));
+        this.chunkCountY = adjustedChunkCountY;
+        this.context = new ChunkGenContext(this.defaultBlock, this.defaultFluid, this.chunkCountX, adjustedChunkCountY, this.chunkCountZ, this.chunkWidth, this.chunkHeight, this.getSeaLevel());
         this.generator = new OfflimitsChunkGenerator(this.random, context, this.settings.get());
         this.generator.initialize(biomeSource, seed, this.islandNoise, this.depthNoise);
     }
@@ -159,7 +162,7 @@ public abstract class NoiseBasedChunkGeneratorMixin extends ChunkGenerator {
 
         NoiseSettings settings = this.settings.get().noiseSettings();
         int minY = this.context.minY();
-        int maxY = Math.min(minY + settings.height(), chunk.getMaxBuildHeight());
+        int maxY = Math.min(Offlimits.INSTANCE.getMaxBuildHeight(), chunk.getMaxBuildHeight());
         int chunkHeight = this.chunkHeight;
 
         int minChunkY = Mth.intFloorDiv(minY, chunkHeight);
