@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientboundLevelChunkPacket.class)
 public class ClientboundLevelChunkPacketMixin {
-    @Shadow private int chunkX;
-    @Shadow private int chunkZ;
+    @Shadow private int x;
+    @Shadow private int z;
     @Shadow private int availableSections;
     @Shadow private boolean fullChunk;
     @Shadow private byte[] buffer;
@@ -43,13 +43,13 @@ public class ClientboundLevelChunkPacketMixin {
         at = @At("TAIL")
     )
     private void offlimits$packetCheck(FriendlyByteBuf packetBuffer, CallbackInfo ci) {
-        if (Math.abs(this.chunkX + 3) <= 2 && Math.abs(this.chunkZ - 2) <= 2) {
+        if (Math.abs(this.x + 3) <= 2 && Math.abs(this.z - 2) <= 2) {
             int mask = this.availableSections;
             int dataLength = this.buffer == null ? 0 : this.buffer.length;
             Offlimits.LOGGER.info(
                 "[PACKET CHECK] chunk={},{} full={} mask=0x{} (bin={}) dataLen={}",
-                this.chunkX,
-                this.chunkZ,
+                this.x,
+                this.z,
                 this.fullChunk,
                 Integer.toHexString(mask),
                 Integer.toBinaryString(mask),
