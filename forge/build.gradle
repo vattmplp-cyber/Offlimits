@@ -23,7 +23,7 @@ architectury {
 
 configurations {
     common
-    shadowCommon // Don't use shadow from the shadow plugin since it *excludes* files.
+    shadowCommon // Don't use shadow from the Shadow plugin since it *excludes* files.
     compileClasspath.extendsFrom common
     runtimeClasspath.extendsFrom common
     developmentForge.extendsFrom common
@@ -46,8 +46,9 @@ dependencies {
 }
 
 /**
- * Inspect the exact ViaForge/Maven artifact used by this build. This runs in CI
- * so mixin targets and bytecode levels are taken from the published binary.
+ * Inspect the published ViaForge binary used by this build. The normal task
+ * lists matching class files and their bytecode level. Set -PviaForgeJavapClass
+ * to dump one selected class's full bytecode when a specific handler needs audit.
  */
 tasks.register("inspectViaForgeArtifact") {
     doLast {
@@ -77,22 +78,20 @@ tasks.register("inspectViaForgeArtifact") {
         def jar = new java.util.jar.JarFile(viaForgeJar)
         try {
             def entries = Collections.list(jar.entries())
-            def relevantEntries = entries.findAll { entry ->
+            def targetEntries = entries.findAll { entry ->
                 !entry.directory && (
                     entry.name.startsWith("com/viaversion/viaforge/") ||
                     entry.name.startsWith("com/viaversion/viabackwards/protocol/v1_17to1_16_4/") ||
                     entry.name.startsWith("com/viaversion/viaversion/api/type/types/chunk/ChunkType1_17") ||
                     entry.name.startsWith("com/viaversion/viaversion/protocol/packet/PacketWrapperImpl")
+                ) && (
+                    entry.name.contains("ViaForge") ||
+                    entry.name.contains("ViaDecodeHandler") ||
+                    entry.name.contains("Protocol1_17To1_16_4") ||
+                    entry.name.contains("BlockItemPacketRewriter1_17") ||
+                    entry.name.contains("ChunkType1_17") ||
+                    entry.name.contains("PacketWrapperImpl")
                 )
-            }
-
-            def targetEntries = relevantEntries.findAll { entry ->
-                entry.name.contains("BlockItemPacketRewriter1_17") ||
-                entry.name.contains("Protocol1_17To1_16_4") ||
-                entry.name.contains("ChunkType1_17") ||
-                entry.name.contains("ViaForgeCommon") ||
-                entry.name.contains("ViaDecodeHandler") ||
-                entry.name.contains("PacketWrapperImpl")
             }.sort { it.name }
 
             targetEntries.each { entry ->
@@ -104,28 +103,7 @@ tasks.register("inspectViaForgeArtifact") {
                 if (magic != 0xCAFEBABE) {
                     throw new GradleException("Invalid class file: ${entry.name}")
                 }
-                println "[VIAFORGE INSPECT] class=${entry.name} bytecode=${major}.${minor}"
-            }
-
-            // Print the real anonymous-handler class names and javap output.
-            def outerClassName = "BlockItemPacketRewriter1_17.class"
-            def innerClasses = targetEntries.findAll { entry ->
-                entry.name.contains("BlockItemPacketRewriter1_17") && !entry.name.endsWith(outerClassName)
-            }
-            def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
-            innerClasses.each { entry ->
-                def className = entry.name.substring(0, entry.name.length() - ".class".length()).replace("/", ".")
-                println "[VIAFORGE JAVAP] ${className}"
-                def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", className)
-                    .redirectErrorStream(true)
-                    .start()
-                process.inputStream.withReader("UTF-8") { reader ->
-                    reader.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
-                }
-                int exitCode = process.waitFor()
-                if (exitCode != 0) {
-                    throw new GradleException("javap failed for ${className} with exit code ${exitCode}")
-                }
+                println "[VIAFORGE INSPECT] ${entry.name} bytecode=${major}.${minor}"
             }
 
             def requiredClasses = [
@@ -138,6 +116,21 @@ tasks.register("inspectViaForgeArtifact") {
             requiredClasses.each { name ->
                 if (jar.getEntry(name) == null) {
                     throw new GradleException("Required ViaForge bundled class is missing: ${name}")
+                }
+            }
+
+            def selectedClass = project.findProperty("viaForgeJavapClass")
+            if (selectedClass != null) {
+                def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
+                def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", selectedClass.toString())
+                    .redirectErrorStream(true)
+                    .start()
+                process.inputStream.withReader("UTF-8") { reader ->
+                    reader.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
+                }
+                int exitCode = process.waitFor()
+                if (exitCode != 0) {
+                    throw new GradleException("javap failed for ${selectedClass} with exit code ${exitCode}")
                 }
             }
         } finally {
