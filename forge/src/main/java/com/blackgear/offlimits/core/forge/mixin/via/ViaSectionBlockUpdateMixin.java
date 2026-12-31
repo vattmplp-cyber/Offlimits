@@ -1,5 +1,6 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.Offlimits;
 import com.viaversion.viaversion.api.minecraft.BlockChangeRecord;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
@@ -28,8 +29,12 @@ public abstract class ViaSectionBlockUpdateMixin {
         long packedSectionPosition = wrapper.get(Types.LONG, 0);
         int sectionY = (int) (packedSectionPosition << 44 >> 44);
         if (sectionY < 0 || sectionY >= 16) {
-            BlockChangeRecord[] changes = wrapper.passthrough(Types.VAR_LONG_BLOCK_CHANGE_ARRAY);
-            ViaForgeBridge.captureSectionBlockUpdates(wrapper, packedSectionPosition, changes);
+            try {
+                BlockChangeRecord[] changes = wrapper.passthrough(Types.VAR_LONG_BLOCK_CHANGE_ARRAY);
+                ViaForgeBridge.captureSectionBlockUpdates(wrapper, packedSectionPosition, changes);
+            } catch (Throwable throwable) {
+                Offlimits.LOGGER.error("[VIA BRIDGE] section block update capture failed", throwable);
+            }
             wrapper.cancel();
             ci.cancel();
         }
