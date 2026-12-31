@@ -36,10 +36,12 @@ public abstract class ViaLightCaptureMixin {
     @Unique private int offlimits$startSectionIndex;
     @Unique private int offlimits$worldSectionHeight;
     @Unique private boolean offlimits$activeSkyLayer;
+    @Unique private long offlimits$packetGeneration;
 
     @Inject(method = "lambda$register$0", at = @At("HEAD"), remap = false)
     private void offlimits$beginLightPacket(PacketWrapper wrapper, CallbackInfo ci) {
         this.offlimits$lightCallIndex = 0;
+        this.offlimits$packetGeneration = ViaForgeBridge.generation();
     }
 
     @Inject(
@@ -64,8 +66,8 @@ public abstract class ViaLightCaptureMixin {
         long[] emptySkyLightMask,
         long[] emptyBlockLightMask
     ) {
-        ViaForgeBridge.captureEmptyLight(wrapper, emptySkyLightMask, true);
-        ViaForgeBridge.captureEmptyLight(wrapper, emptyBlockLightMask, false);
+        ViaForgeBridge.captureEmptyLight(wrapper, emptySkyLightMask, true, this.offlimits$packetGeneration);
+        ViaForgeBridge.captureEmptyLight(wrapper, emptyBlockLightMask, false, this.offlimits$packetGeneration);
     }
 
     @Inject(method = "writeLightArrays", at = @At("HEAD"), remap = false)
@@ -122,7 +124,7 @@ public abstract class ViaLightCaptureMixin {
             }
 
             if (bitIndex >= 0) {
-                ViaForgeBridge.captureLight(wrapper, bitIndex, (byte[]) value, this.offlimits$activeSkyLayer);
+                ViaForgeBridge.captureLight(wrapper, bitIndex, (byte[]) value, this.offlimits$activeSkyLayer, this.offlimits$packetGeneration);
             }
         }
         return value;
