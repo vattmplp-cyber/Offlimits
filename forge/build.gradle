@@ -13,6 +13,7 @@ loom {
 
         mixinConfig "offlimits-common.mixins.json"
         mixinConfig "offlimits.mixins.json"
+        mixinConfig "offlimits-viaforge.mixins.json"
     }
 }
 

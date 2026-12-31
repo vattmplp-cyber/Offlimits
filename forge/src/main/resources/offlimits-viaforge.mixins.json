@@ -1,0 +1,19 @@
+{
+  "required": false,
+  "minVersion": "0.8.4",
+  "package": "com.blackgear.offlimits.core.forge.mixin.via",
+  "plugin": "com.blackgear.offlimits.core.forge.mixin.via.ViaBridgeMixinPlugin",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [],
+  "client": [
+    "ViaChunkCaptureMixin",
+    "ViaLightCaptureMixin",
+    "ViaSectionBlockUpdateMixin",
+    "ViaBlockUpdateMixin",
+    "ViaBridgeClientPacketListenerMixin",
+    "ViaBridgeLevelChunkMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

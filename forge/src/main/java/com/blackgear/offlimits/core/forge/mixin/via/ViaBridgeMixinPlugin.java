@@ -1,0 +1,63 @@
+package com.blackgear.offlimits.core.forge.mixin.via;
+
+import java.util.List;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+
+/**
+ * ViaForge is optional. None of the bridge mixins are applied unless the
+ * exact ViaBackwards 1.17 rewriter class shipped by ViaForge is present.
+ */
+public final class ViaBridgeMixinPlugin implements IMixinConfigPlugin {
+    private static final Logger LOGGER = LogManager.getLogger("offlimits");
+    private boolean viaBackwardsPresent;
+
+    @Override
+    public void onLoad(String mixinPackage) {
+        this.viaBackwardsPresent = classPresent(
+            "com.viaversion.viabackwards.protocol.v1_17to1_16_4.rewriter.BlockItemPacketRewriter1_17"
+        );
+        if (this.viaBackwardsPresent) {
+            LOGGER.info("[VIA BRIDGE] ViaForge bridge active");
+        }
+    }
+
+    @Override
+    public String getRefMapperConfig() {
+        return null;
+    }
+
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return this.viaBackwardsPresent;
+    }
+
+    @Override
+    public void acceptTargets(java.util.Set<String> myTargets, java.util.Set<String> otherTargets) {
+    }
+
+    @Override
+    public List<String> getMixins() {
+        return null;
+    }
+
+    @Override
+    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+
+    @Override
+    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    }
+
+    private static boolean classPresent(String name) {
+        try {
+            Class.forName(name, false, ViaBridgeMixinPlugin.class.getClassLoader());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+}
