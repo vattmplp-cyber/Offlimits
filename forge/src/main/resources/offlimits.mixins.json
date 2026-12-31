@@ -7,7 +7,6 @@
   "client": [
     "embeddium.ChunkRenderColumnMixin",
     "embeddium.ChunkRenderManagerMixin",
-    "embeddium.ChunkGraphCullerMixin",
     "embeddium.ClonedChunkSectionMixin",
     "embeddium.WorldSliceMixin",
     "client.ClientPacketListenerTagsMixin"
