@@ -168,7 +168,7 @@ public final class ViaForgeBridge {
         captureLight(wrapper, sourceBitIndex, bytes, sky, WORLD_GENERATION.get());
     }
 
-    private static void captureLight(
+    public static void captureLight(
         PacketWrapper wrapper,
         int sourceBitIndex,
         byte[] bytes,
@@ -259,11 +259,10 @@ public final class ViaForgeBridge {
         scheduleFlush(chunkX, chunkZ, generation);
     }
 
-    public static void captureEmptyLight(PacketWrapper wrapper, long[] emptyMask, boolean sky) {
+    public static void captureEmptyLight(PacketWrapper wrapper, long[] emptyMask, boolean sky, long generation) {
         if (emptyMask == null) {
             return;
         }
-        long generation = WORLD_GENERATION.get();
         java.util.BitSet bits = java.util.BitSet.valueOf(emptyMask);
         for (int bit = bits.nextSetBit(0); bit >= 0; bit = bits.nextSetBit(bit + 1)) {
             captureLight(wrapper, bit, null, sky, generation);
