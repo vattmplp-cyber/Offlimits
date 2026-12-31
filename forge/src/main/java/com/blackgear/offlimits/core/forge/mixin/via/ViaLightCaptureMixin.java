@@ -1,7 +1,5 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
-import com.viaversion.viaversion.api.connection.UserConnection;
-import com.viaversion.viaversion.api.data.entity.EntityTracker;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
@@ -13,13 +11,15 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 /**
- * Observes the byte arrays consumed by ViaBackwards' writeLightArrays method.
- * The original BitSet is retained so each array is associated with its source
- * section bit, including entries discarded before/after the legacy 18-bit mask.
+ * ViaBackwards 5.8.0 writeLightArrays reads three distinct regions:
+ * [0,startSectionIndex), the legacy 18-bit window, then
+ * [startSectionIndex+18, worldSectionHeight+2). Only the first and third
+ * regions are discarded modern light sections; the middle region is emitted
+ * into the vanilla packet and must never be treated as sidecar data.
  */
 @Pseudo
 @Mixin(
@@ -30,13 +30,17 @@ public abstract class ViaLightCaptureMixin {
     @Unique private BitSet offlimits$activeLightMask;
     @Unique private int offlimits$nextSetBit;
     @Unique private int offlimits$lightCallIndex;
+    @Unique private int offlimits$arrayReadIndex;
+    @Unique private int offlimits$lowRangeReads;
+    @Unique private int offlimits$legacyRangeReads;
+    @Unique private int offlimits$startSectionIndex;
+    @Unique private int offlimits$worldSectionHeight;
     @Unique private boolean offlimits$activeSkyLayer;
 
     @Inject(method = "lambda$register$0", at = @At("HEAD"), remap = false)
     private void offlimits$beginLightPacket(PacketWrapper wrapper, CallbackInfo ci) {
         this.offlimits$lightCallIndex = 0;
     }
-
 
     @Inject(
         method = "lambda$register$0",
@@ -51,7 +55,7 @@ public abstract class ViaLightCaptureMixin {
     private void offlimits$captureEmptyLightMasks(
         PacketWrapper wrapper,
         CallbackInfo ci,
-        EntityTracker tracker,
+        com.viaversion.viaversion.api.data.entity.EntityTracker tracker,
         int startSectionIndex,
         long[] skyLightMask,
         long[] blockLightMask,
@@ -68,13 +72,18 @@ public abstract class ViaLightCaptureMixin {
     private void offlimits$beginLightArrays(
         PacketWrapper wrapper,
         BitSet mask,
-        int startSectionIndex,
         int legacyMask,
+        int startSectionIndex,
         int worldSectionHeight,
         CallbackInfo ci
     ) {
         this.offlimits$activeLightMask = mask;
         this.offlimits$nextSetBit = 0;
+        this.offlimits$arrayReadIndex = 0;
+        this.offlimits$lowRangeReads = mask.get(0, startSectionIndex).cardinality();
+        this.offlimits$legacyRangeReads = Integer.bitCount(legacyMask);
+        this.offlimits$startSectionIndex = startSectionIndex;
+        this.offlimits$worldSectionHeight = worldSectionHeight;
         this.offlimits$activeSkyLayer = this.offlimits$lightCallIndex++ == 0;
     }
 
@@ -89,9 +98,30 @@ public abstract class ViaLightCaptureMixin {
     private Object offlimits$captureDiscardedLightArrays(PacketWrapper wrapper, Type type) throws InformativeException {
         Object value = wrapper.read(type);
         if (type == Types.BYTE_ARRAY_PRIMITIVE && value instanceof byte[] && this.offlimits$activeLightMask != null) {
-            int bitIndex = this.offlimits$activeLightMask.nextSetBit(this.offlimits$nextSetBit);
+            int arrayIndex = this.offlimits$arrayReadIndex++;
+            int bitIndex = -1;
+
+            if (arrayIndex < this.offlimits$lowRangeReads) {
+                bitIndex = this.offlimits$activeLightMask.nextSetBit(this.offlimits$nextSetBit);
+                if (bitIndex >= 0 && bitIndex < this.offlimits$startSectionIndex) {
+                    this.offlimits$nextSetBit = bitIndex + 1;
+                } else {
+                    bitIndex = -1;
+                }
+            } else if (arrayIndex >= this.offlimits$lowRangeReads + this.offlimits$legacyRangeReads) {
+                int highRangeStart = this.offlimits$startSectionIndex + 18;
+                if (this.offlimits$nextSetBit < highRangeStart) {
+                    this.offlimits$nextSetBit = highRangeStart;
+                }
+                bitIndex = this.offlimits$activeLightMask.nextSetBit(this.offlimits$nextSetBit);
+                if (bitIndex >= 0 && bitIndex < this.offlimits$worldSectionHeight + 2) {
+                    this.offlimits$nextSetBit = bitIndex + 1;
+                } else {
+                    bitIndex = -1;
+                }
+            }
+
             if (bitIndex >= 0) {
-                this.offlimits$nextSetBit = bitIndex + 1;
                 ViaForgeBridge.captureLight(wrapper, bitIndex, (byte[]) value, this.offlimits$activeSkyLayer);
             }
         }
