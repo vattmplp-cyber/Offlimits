@@ -125,6 +125,11 @@ public abstract class ProtoChunkMixin {
         return sectionY - Offlimits.INSTANCE.getMinSection();
     }
 
+    /**
+     * Stores post-processing positions using the section array's minimum-relative index.
+     * @author Offlimits
+     * @reason Vanilla indexes this array using absolute section coordinates.
+     */
     @Overwrite
     public void markPosForPostprocessing(BlockPos pos) {
         ShortList[] lists = ((ProtoChunk) (Object) this).getPostProcessing();
@@ -135,6 +140,11 @@ public abstract class ProtoChunkMixin {
         }
     }
 
+    /**
+     * Stores packed post-processing offsets in the minimum-relative section slot.
+     * @author Offlimits
+     * @reason Vanilla indexes this array using absolute section coordinates.
+     */
     @Overwrite
     public void addPackedPostProcess(short packedPos, int sectionY) {
         ShortList[] lists = ((ProtoChunk) (Object) this).getPostProcessing();
