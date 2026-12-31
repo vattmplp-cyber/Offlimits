@@ -110,7 +110,7 @@ public abstract class LevelChunkMixin {
                 continue;
             }
 
-            if (section == LevelChunk.EMPTY_SECTION) {
+            if (section == null || section == LevelChunk.EMPTY_SECTION) {
                 // LevelChunkSection stores an absolute block-space bottom Y.
                 section = new LevelChunkSection(sectionY << 4);
                 this.sections[sectionIndex] = section;
