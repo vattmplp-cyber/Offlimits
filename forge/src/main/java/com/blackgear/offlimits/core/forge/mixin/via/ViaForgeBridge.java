@@ -218,12 +218,25 @@ public final class ViaForgeBridge {
     }
 
     private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges) {
-        appendOperation(chunkX, chunkZ, new LightSnapshot(
-            sectionY,
-            sky,
-            bytes == null ? null : bytes.clone(),
-            trustEdges
-        ));
+        final long key = ChunkPos.asLong(chunkX, chunkZ);
+        final long generation = WORLD_GENERATION.get();
+        synchronized (LOCK) {
+            if (generation != WORLD_GENERATION.get()) {
+                return;
+            }
+            PendingExtraChunk pending = PENDING.get(key);
+            if (pending == null || pending.generation != generation) {
+                pending = new PendingExtraChunk(generation);
+                PENDING.put(key, pending);
+            }
+            pending.lights.add(new LightSnapshot(
+                sectionY,
+                sky,
+                bytes == null ? null : bytes.clone(),
+                trustEdges
+            ));
+        }
+        scheduleFlush(chunkX, chunkZ, generation);
     }
 
     public static void captureEmptyLight(PacketWrapper wrapper, long[] emptyMask, boolean sky) {
@@ -250,6 +263,10 @@ public final class ViaForgeBridge {
             }
             pending.operations.add(operation);
         }
+        scheduleFlush(chunkX, chunkZ, generation);
+    }
+
+    private static void scheduleFlush(final int chunkX, final int chunkZ, final long generation) {
         try {
             Minecraft.getInstance().execute(new Runnable() {
                 @Override
