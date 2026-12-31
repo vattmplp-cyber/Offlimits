@@ -43,17 +43,21 @@ public class ClientboundLevelChunkPacketMixin {
         at = @At("TAIL")
     )
     private void offlimits$packetCheck(FriendlyByteBuf packetBuffer, CallbackInfo ci) {
-        if (Math.abs(this.x + 3) <= 2 && Math.abs(this.z - 2) <= 2) {
+        if (this.x >= -4 && this.x <= -2 && this.z >= 1 && this.z <= 3) {
             int mask = this.availableSections;
+            int highestBit = mask == 0 ? -1 : 31 - Integer.numberOfLeadingZeros(mask);
             int dataLength = this.buffer == null ? 0 : this.buffer.length;
+            int extraBytes = packetBuffer.readableBytes();
             Offlimits.LOGGER.info(
-                "[PACKET CHECK] chunk={},{} full={} mask=0x{} (bin={}) dataLen={}",
+                "[PACKET CHECK] chunk={},{} full={} mask=0x{} bitCount={} highestBit={} dataLen={} extraBytes={}",
                 this.x,
                 this.z,
                 this.fullChunk,
                 Integer.toHexString(mask),
-                Integer.toBinaryString(mask),
-                dataLength
+                Integer.bitCount(mask),
+                highestBit,
+                dataLength,
+                extraBytes
             );
         }
     }

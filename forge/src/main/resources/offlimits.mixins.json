@@ -3,11 +3,11 @@
   "minVersion": "0.8",
   "package": "com.blackgear.offlimits.core.forge.mixin",
   "compatibilityLevel": "JAVA_8",
-  "mixins": [
-  ],
+  "mixins": [],
   "client": [
     "embeddium.ChunkRenderColumnMixin",
-    "embeddium.ChunkRenderManagerMixin"
+    "embeddium.ChunkRenderManagerMixin",
+    "client.ClientPacketListenerTagsMixin"
   ],
   "injectors": {
     "defaultRequire": 1
