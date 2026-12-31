@@ -27,6 +27,10 @@ configurations {
     compileClasspath.extendsFrom common
     runtimeClasspath.extendsFrom common
     developmentForge.extendsFrom common
+    viaForgeArtifactInspection {
+        canBeConsumed = false
+        canBeResolved = true
+    }
 }
 
 dependencies {
@@ -41,6 +45,10 @@ dependencies {
         transitive = false
     }
 
+    viaForgeArtifactInspection("maven.modrinth:Z6se2s8f:fdBu54zP") {
+        transitive = false
+    }
+
     common(project(path: ":common", configuration: "namedElements")) { transitive false }
     shadowCommon(project(path: ":common", configuration: "transformProductionForge")) { transitive = false }
 }
@@ -52,27 +60,10 @@ dependencies {
  */
 tasks.register("inspectViaForgeArtifact") {
     doLast {
-        def viaForgeFiles = configurations.modCompileClasspath.files.findAll { file ->
-            if (!file.isFile() || !file.name.toLowerCase(Locale.ROOT).endsWith(".jar")) {
-                return false
-            }
-            try {
-                def candidate = new java.util.jar.JarFile(file)
-                try {
-                    return candidate.getEntry("com/viaversion/viaforge/ViaForge.class") != null
-                } finally {
-                    candidate.close()
-                }
-            } catch (Exception ignored) {
-                return false
-            }
+        def viaForgeJar = configurations.viaForgeArtifactInspection.singleFile
+        if (!viaForgeJar.isFile()) {
+            throw new GradleException("ViaForge inspection artifact is not a file: ${viaForgeJar}")
         }
-
-        if (viaForgeFiles.size() != 1) {
-            throw new GradleException("Expected exactly one ViaForge jar on modCompileClasspath, found: ${viaForgeFiles}")
-        }
-
-        def viaForgeJar = viaForgeFiles.first()
         println "[VIAFORGE INSPECT] artifact=${viaForgeJar.name} size=${viaForgeJar.length()}"
 
         def jar = new java.util.jar.JarFile(viaForgeJar)
