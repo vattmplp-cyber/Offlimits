@@ -1,5 +1,6 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.Offlimits;
 import com.viaversion.viaversion.api.data.entity.EntityTracker;
 import com.viaversion.viaversion.api.minecraft.chunks.Chunk;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -39,6 +40,10 @@ public abstract class ViaChunkCaptureMixin {
         Chunk chunk,
         int startSectionIndex
     ) {
-        ViaForgeBridge.captureChunk(chunk, tracker, worldSectionHeight, startSectionIndex);
+        try {
+            ViaForgeBridge.captureChunk(chunk, tracker, worldSectionHeight, startSectionIndex);
+        } catch (Throwable throwable) {
+            Offlimits.LOGGER.error("[VIA BRIDGE] chunk capture failed", throwable);
+        }
     }
 }
