@@ -55,7 +55,7 @@ public abstract class LevelChunkMixin {
     }
 
     @ModifyConstant(
-        method = {"getBlockState", "getFluidState", "setBlockState"},
+        method = {"getBlockState", "getFluidState"},
         constant = @Constant(intValue = 0, ordinal = 0),
         require = 0
     )
