@@ -108,13 +108,13 @@ public final class ViaForgeBridge {
                 if (sectionLight.hasSkyLight()) {
                     byte[] sky = sectionLight.getSkyLight();
                     if (sky != null) {
-                        lights.add(new LightSnapshot(sectionY, true, sky.clone()));
+                        lights.add(new LightSnapshot(sectionY, true, sky.clone(), false));
                     }
                 }
                 if (sectionLight.hasBlockLight()) {
                     byte[] block = sectionLight.getBlockLight();
                     if (block != null) {
-                        lights.add(new LightSnapshot(sectionY, false, block.clone()));
+                        lights.add(new LightSnapshot(sectionY, false, block.clone(), false));
                     }
                 }
             }
@@ -176,7 +176,8 @@ public final class ViaForgeBridge {
             }
             int chunkX = wrapper.get(Types.VAR_INT, 0);
             int chunkZ = wrapper.get(Types.VAR_INT, 1);
-            appendLight(chunkX, chunkZ, sectionY, sky, bytes);
+            boolean trustEdges = wrapper.get(Types.BOOLEAN, 0);
+            appendLight(chunkX, chunkZ, sectionY, sky, bytes, trustEdges);
         } catch (Throwable throwable) {
             LOGGER.error("[VIA BRIDGE] light capture failed", throwable);
         }
@@ -216,8 +217,8 @@ public final class ViaForgeBridge {
         }
     }
 
-    private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes) {
-        appendOperation(chunkX, chunkZ, new LightSnapshot(sectionY, sky, bytes.clone()));
+    private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges) {
+        appendOperation(chunkX, chunkZ, new LightSnapshot(sectionY, sky, bytes.clone(), trustEdges));
     }
 
     private static void appendOperation(int chunkX, int chunkZ, PendingOperation operation) {
@@ -309,12 +310,13 @@ public final class ViaForgeBridge {
             int z = (index >> 4) & 15;
             int y = (index >> 8) & 15;
             int stateId = snapshot.states[index];
-            BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
+            BlockState state = Block.stateById(stateId);
             if (state == null) {
                 state = Blocks.AIR.defaultBlockState();
             }
             section.setBlockState(x, y, z, state);
         }
+        section.recalcBlockCounts();
         sections[sectionIndex] = section;
         markSectionDirty(chunk.getPos().x, snapshot.sectionY, chunk.getPos().z);
 
@@ -337,12 +339,13 @@ public final class ViaForgeBridge {
             || sectionY >= Offlimits.LIGHT.getMaxLightSection()) {
             return;
         }
-        LevelLightEngine lightEngine = chunk.getLevel().getLightEngine();
+        LevelLightEngine lightEngine = chunk.getLightEngine();
         DataLayer data = new DataLayer(snapshot.bytes.clone());
         lightEngine.queueSectionData(
             snapshot.sky ? LightLayer.SKY : LightLayer.BLOCK,
             SectionPos.of(chunk.getPos(), sectionY),
-            data
+            data,
+            snapshot.trustEdges
         );
         markSectionDirty(chunk.getPos().x, sectionY, chunk.getPos().z);
     }
@@ -404,11 +407,13 @@ public final class ViaForgeBridge {
         private final int sectionY;
         private final boolean sky;
         private final byte[] bytes;
+        private final boolean trustEdges;
 
-        private LightSnapshot(int sectionY, boolean sky, byte[] bytes) {
+        private LightSnapshot(int sectionY, boolean sky, byte[] bytes, boolean trustEdges) {
             this.sectionY = sectionY;
             this.sky = sky;
             this.bytes = bytes;
+            this.trustEdges = trustEdges;
         }
     }
 
@@ -427,7 +432,7 @@ public final class ViaForgeBridge {
 
         @Override
         public void apply(LevelChunk chunk) {
-            BlockState state = Block.BLOCK_STATE_REGISTRY.byId(this.stateId);
+            BlockState state = Block.stateById(this.stateId);
             if (state == null) {
                 state = Blocks.AIR.defaultBlockState();
             }
