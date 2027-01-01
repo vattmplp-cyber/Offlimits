@@ -47,18 +47,17 @@ public final class NettyTrace {
             return;
         }
 
-        // ViaForge's decoder is preferred so the observer sees the original
-        // framed payload before ViaVersion attempts to translate/decode it.
-        String target = null;
-        for (String name : pipeline.names()) {
-            Object handler = pipeline.get(name);
-            if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
-                target = name;
-                break;
+        // Observe framed payloads after the length splitter but before
+        // vanilla's packet decoder turns the ByteBuf into a Packet instance.
+        String target = pipeline.context("decoder") != null ? "decoder" : null;
+        if (target == null) {
+            for (String name : pipeline.names()) {
+                Object handler = pipeline.get(name);
+                if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
+                    target = name;
+                    break;
+                }
             }
-        }
-        if (target == null && pipeline.context("decoder") != null) {
-            target = "decoder";
         }
 
         if (target == null) {
