@@ -2,7 +2,7 @@
   "required": false,
   "minVersion": "0.8.4",
   "package": "com.blackgear.offlimits.core.forge.mixin.via",
-  "plugin": "com.blackgear.offlimits.core.forge.mixin.via.ViaBridgeMixinPlugin",
+  "plugin": "com.blackgear.offlimits.core.forge.compat.via.ViaBridgeMixinPlugin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [],
   "client": [
