@@ -20,14 +20,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Small, always-recording packet ring for diagnosing proxy/ViaForge disconnects.
- * Packet history is kept silently; it is printed only for join, respawn,
- * disconnect, or a pipeline exception. Set -Dofflimits.nettyTrace.disabled=true
- * to disable the trace completely.
+ * Opt-in packet ring for diagnosing proxy/ViaForge disconnects. It is disabled
+ * by default; enable it with -Dofflimits.nettyTrace=true. Every observer is
+ * fail-open so diagnostics can never interrupt packet forwarding or encoding.
  */
 public final class NettyTrace {
     private static final Logger LOGGER = LogManager.getLogger("offlimits");
-    private static final boolean ENABLED = !Boolean.getBoolean("offlimits.nettyTrace.disabled");
+    private static final boolean ENABLED = Boolean.getBoolean("offlimits.nettyTrace");
     private static final int HISTORY_LIMIT = 25;
     private static final String RAW_IN_HANDLER_NAME = "offlimits_netty_trace_raw_in";
     private static final String RAW_OUT_HANDLER_NAME = "offlimits_netty_trace_raw_out";
@@ -47,37 +46,50 @@ public final class NettyTrace {
             return;
         }
 
-        ChannelPipeline pipeline = channel.pipeline();
-        if (pipeline.get(RAW_IN_HANDLER_NAME) == null) {
-            String inboundTarget = null;
-            for (String name : pipeline.names()) {
-                Object handler = pipeline.get(name);
-                if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
-                    inboundTarget = name;
-                    break;
+        try {
+            ChannelPipeline pipeline = channel.pipeline();
+            if (pipeline.get(RAW_IN_HANDLER_NAME) == null) {
+                String inboundTarget = null;
+                for (String name : pipeline.names()) {
+                    Object handler = pipeline.get(name);
+                    if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
+                        inboundTarget = name;
+                        break;
+                    }
+                }
+                if (inboundTarget == null && pipeline.context("decoder") != null) {
+                    inboundTarget = "decoder";
+                }
+                if (inboundTarget != null) {
+                    pipeline.addBefore(inboundTarget, RAW_IN_HANDLER_NAME, new RawInboundObserver());
                 }
             }
-            if (inboundTarget == null && pipeline.context("decoder") != null) {
-                inboundTarget = "decoder";
-            }
-            if (inboundTarget != null) {
-                pipeline.addBefore(inboundTarget, RAW_IN_HANDLER_NAME, new RawInboundObserver());
-            }
-        }
 
-        if (pipeline.get(RAW_OUT_HANDLER_NAME) == null && pipeline.context("encoder") != null) {
-            // Outbound events travel tail-to-head. Placing this before the
-            // packet encoder observes the encoded ByteBuf before framing.
-            pipeline.addBefore("encoder", RAW_OUT_HANDLER_NAME, new RawOutboundObserver());
+            if (pipeline.get(RAW_OUT_HANDLER_NAME) == null && pipeline.context("encoder") != null) {
+                // Outbound events travel tail-to-head. Placing this before the
+                // packet encoder observes the encoded ByteBuf before framing.
+                pipeline.addBefore("encoder", RAW_OUT_HANDLER_NAME, new RawOutboundObserver());
+            }
+        } catch (Throwable ignored) {
+            // Instrumentation is optional. Never let a pipeline race or missing
+            // handler prevent the connection from becoming usable.
         }
     }
 
     public static void inbound(Object connection, Channel channel, Packet<?> packet) {
-        record(connection, channel, "S2C", packet, PacketFlow.CLIENTBOUND);
+        try {
+            record(connection, channel, "S2C", packet, PacketFlow.CLIENTBOUND);
+        } catch (Throwable ignored) {
+            // Packet tracing must never escape into Netty's packet dispatch.
+        }
     }
 
     public static void outbound(Object connection, Channel channel, Packet<?> packet) {
-        record(connection, channel, "C2S", packet, PacketFlow.SERVERBOUND);
+        try {
+            record(connection, channel, "C2S", packet, PacketFlow.SERVERBOUND);
+        } catch (Throwable ignored) {
+            // Packet tracing must never escape into Netty's packet dispatch.
+        }
     }
 
     public static void exception(Object connection, Channel channel, Throwable throwable) {
@@ -85,15 +97,19 @@ public final class NettyTrace {
             return;
         }
 
-        boolean quietDecoder = containsQuietDecoderException(throwable);
-        String reason = throwable == null
-            ? "unknown"
-            : throwable.getClass().getName() + ": " + throwable.getMessage();
+        try {
+            boolean quietDecoder = containsQuietDecoderException(throwable);
+            String reason = throwable == null
+                ? "unknown"
+                : throwable.getClass().getName() + ": " + throwable.getMessage();
 
-        // Passing the throwable itself is intentional: Log4j writes the complete
-        // exception chain and stack trace, unlike logging only its message.
-        LOGGER.error("[NETTY TRACE] pipeline exception quietDecoder={} reason={}", quietDecoder, reason, throwable);
-        dump(channel == null ? connection : channel, "exception");
+            // Passing the throwable itself is intentional: Log4j writes the complete
+            // exception chain and stack trace, unlike logging only its message.
+            LOGGER.error("[NETTY TRACE] pipeline exception quietDecoder={} reason={}", quietDecoder, reason, throwable);
+            dump(channel == null ? connection : channel, "exception");
+        } catch (Throwable ignored) {
+            // Exception reporting must not replace or mask the original failure.
+        }
     }
 
     private static void record(
@@ -128,8 +144,11 @@ public final class NettyTrace {
             return;
         }
 
-        int bytes = buffer.readableBytes();
-        int id = readVarInt(buffer);
+        // Work from a duplicate view. Absolute reads do not advance either
+        // readerIndex or writerIndex on the live packet buffer.
+        ByteBuf view = buffer.duplicate();
+        int bytes = view.readableBytes();
+        int id = readVarInt(view);
         String event = direction
             + " state=" + protocolState(channel)
             + " packet=raw#" + (id < 0 ? "?" : String.format("0x%02X", id))
@@ -256,8 +275,12 @@ public final class NettyTrace {
     private static final class RawInboundObserver extends ChannelInboundHandlerAdapter {
         @Override
         public void channelRead(ChannelHandlerContext context, Object message) throws Exception {
-            if (message instanceof ByteBuf) {
-                recordRaw(context.channel(), "S2C", (ByteBuf) message);
+            try {
+                if (message instanceof ByteBuf) {
+                    recordRaw(context.channel(), "S2C", (ByteBuf) message);
+                }
+            } catch (Throwable ignored) {
+                // The original ByteBuf is always forwarded untouched.
             }
             context.fireChannelRead(message);
         }
@@ -266,8 +289,12 @@ public final class NettyTrace {
     private static final class RawOutboundObserver extends ChannelOutboundHandlerAdapter {
         @Override
         public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) throws Exception {
-            if (message instanceof ByteBuf) {
-                recordRaw(context.channel(), "C2S", (ByteBuf) message);
+            try {
+                if (message instanceof ByteBuf) {
+                    recordRaw(context.channel(), "C2S", (ByteBuf) message);
+                }
+            } catch (Throwable ignored) {
+                // The original ByteBuf and promise are always forwarded untouched.
             }
             context.write(message, promise);
         }

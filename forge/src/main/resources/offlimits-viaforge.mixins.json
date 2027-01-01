@@ -11,8 +11,7 @@
     "ViaSectionBlockUpdateMixin",
     "ViaBlockUpdateMixin",
     "ViaBridgeClientPacketListenerMixin",
-    "ViaBridgeLevelChunkMixin",
-    "ViaResourcePackIdMixin"
+    "ViaBridgeLevelChunkMixin"
   ],
   "injectors": {
     "defaultRequire": 1
