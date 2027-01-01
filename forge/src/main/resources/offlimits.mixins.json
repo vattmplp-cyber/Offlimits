@@ -12,7 +12,8 @@
     "embeddium.ChunkGraphCullerMixin",
     "embeddium.ClonedChunkSectionMixin",
     "embeddium.WorldSliceMixin",
-    "client.ClientPacketListenerTagsMixin"
+    "client.ClientPacketListenerTagsMixin",
+    "network.ConnectionTraceMixin"
   ],
   "injectors": {
     "defaultRequire": 1
