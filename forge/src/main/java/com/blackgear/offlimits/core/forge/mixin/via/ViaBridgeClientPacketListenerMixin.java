@@ -1,5 +1,7 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
+
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
