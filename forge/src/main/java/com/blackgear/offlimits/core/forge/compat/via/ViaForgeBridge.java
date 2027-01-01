@@ -15,16 +15,21 @@ import com.viaversion.viaversion.api.type.Types;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkStatus;
@@ -44,24 +49,127 @@ import org.apache.logging.log4j.Logger;
 public final class ViaForgeBridge {
     private static final Logger LOGGER = LogManager.getLogger("offlimits");
     private static final Object LOCK = new Object();
-    private static final AtomicLong WORLD_GENERATION = new AtomicLong();
+    private static final AtomicInteger NETTY_GENERATION = new AtomicInteger();
+    private static final AtomicInteger RENDER_GENERATION = new AtomicInteger();
     private static final AtomicBoolean EMBEDDIUM_FAILURE_LOGGED = new AtomicBoolean();
-    private static final Map<Long, PendingExtraChunk> PENDING = new ConcurrentHashMap<Long, PendingExtraChunk>();
+    private static final Map<PendingChunkKey, PendingExtraChunk> PENDING =
+        new HashMap<PendingChunkKey, PendingExtraChunk>();
+    private static final Map<Object, Long> TRANSITION_GENERATIONS =
+        new IdentityHashMap<Object, Long>();
     private static boolean loggedFirstNegativeApply;
 
     private ViaForgeBridge() {
     }
 
+    /**
+     * Generation captured while the translated login/respawn packet is first
+     * dispatched from Netty. Packet identity pairs this pass with the later
+     * render-thread re-dispatch performed by PacketUtils.
+     */
     public static long generation() {
-        return WORLD_GENERATION.get();
+        return NETTY_GENERATION.get();
     }
 
-    public static void resetWorld(String reason) {
+    public static void onNettyWorldTransition(Object packet, String reason) {
+        if (Minecraft.getInstance().isSameThread()) {
+            LOGGER.error("[VIA BRIDGE] refused Netty transition on render thread reason={}", reason);
+            return;
+        }
+
+        long next = NETTY_GENERATION.incrementAndGet();
         synchronized (LOCK) {
-            long next = WORLD_GENERATION.incrementAndGet();
-            PENDING.clear();
+            TRANSITION_GENERATIONS.put(packet, next);
+            // A disconnected/replaced connection may never re-dispatch an old
+            // packet to the render thread. Bound this identity table defensively.
+            while (TRANSITION_GENERATIONS.size() > 32) {
+                Iterator<Object> iterator = TRANSITION_GENERATIONS.keySet().iterator();
+                if (!iterator.hasNext()) {
+                    break;
+                }
+                iterator.next();
+                iterator.remove();
+            }
+        }
+
+        LOGGER.info(
+            "[VIA BRIDGE] world generation stage=netty nettyGen={} renderGen={} reason={}",
+            next,
+            RENDER_GENERATION.get(),
+            reason
+        );
+    }
+
+    public static void onRenderWorldTransition(Object packet, String reason) {
+        if (!Minecraft.getInstance().isSameThread()) {
+            LOGGER.error("[VIA BRIDGE] refused render transition off render thread reason={}", reason);
+            return;
+        }
+
+        long incremented = RENDER_GENERATION.incrementAndGet();
+        Long pairedGeneration;
+        long renderGeneration;
+        int discarded;
+        synchronized (LOCK) {
+            pairedGeneration = TRANSITION_GENERATIONS.remove(packet);
+            if (pairedGeneration != null) {
+                if (pairedGeneration.longValue() != incremented) {
+                    LOGGER.warn(
+                        "[VIA BRIDGE] transition pairing corrected nettyGen={} renderIncrement={} reason={}",
+                        pairedGeneration,
+                        incremented,
+                        reason
+                    );
+                    RENDER_GENERATION.set(pairedGeneration.intValue());
+                }
+            } else {
+                long nettyGeneration = NETTY_GENERATION.get();
+                LOGGER.warn(
+                    "[VIA BRIDGE] render transition has no Netty packet pair nettyGen={} renderIncrement={} reason={}",
+                    nettyGeneration,
+                    incremented,
+                    reason
+                );
+                // Do not let an unmatched render-only call move the world token
+                // beyond the packet generation used by the Netty capture path.
+                if (incremented > nettyGeneration) {
+                    RENDER_GENERATION.set((int) nettyGeneration);
+                }
+            }
+
+            renderGeneration = RENDER_GENERATION.get();
+            discarded = discardPendingBefore(renderGeneration);
             loggedFirstNegativeApply = false;
-            LOGGER.info("[VIA BRIDGE] world generation reset gen={} reason={}", next, reason);
+        }
+
+        LOGGER.info(
+            "[VIA BRIDGE] world generation stage=render nettyGen={} renderGen={} paired={} discardedOlderChunks={} reason={}",
+            NETTY_GENERATION.get(),
+            renderGeneration,
+            pairedGeneration != null,
+            discarded,
+            reason
+        );
+    }
+
+    /**
+     * Discard only entries from worlds which the render thread has passed.
+     * The current generation is deliberately retained.
+     */
+    private static int discardPendingBefore(long generation) {
+        int discarded = 0;
+        Iterator<PendingChunkKey> iterator = PENDING.keySet().iterator();
+        while (iterator.hasNext()) {
+            if (iterator.next().generation < generation) {
+                iterator.remove();
+                discarded++;
+            }
+        }
+        return discarded;
+    }
+
+    private static void discardPendingChunk(long generation, long chunkPos) {
+        synchronized (LOCK) {
+            PENDING.remove(new PendingChunkKey(generation, chunkPos));
         }
     }
 
@@ -70,7 +178,7 @@ public final class ViaForgeBridge {
             return;
         }
 
-        final long generation = WORLD_GENERATION.get();
+        final long generation = NETTY_GENERATION.get();
         final int minY = tracker.currentMinY();
         final int minSectionY = minY >> 4;
         final ChunkSection[] sections = chunk.getSections();
@@ -123,15 +231,13 @@ public final class ViaForgeBridge {
             }
         }
 
-        long key = ChunkPos.asLong(chunk.getX(), chunk.getZ());
+        long chunkPos = ChunkPos.asLong(chunk.getX(), chunk.getZ());
+        PendingChunkKey pendingKey = new PendingChunkKey(generation, chunkPos);
         synchronized (LOCK) {
-            if (generation != WORLD_GENERATION.get()) {
-                return;
-            }
-            PendingExtraChunk pending = PENDING.get(key);
-            if (pending == null || pending.generation != generation) {
+            PendingExtraChunk pending = PENDING.get(pendingKey);
+            if (pending == null) {
                 pending = new PendingExtraChunk(generation);
-                PENDING.put(key, pending);
+                PENDING.put(pendingKey, pending);
             }
             if (chunk.isFullChunk()) {
                 // A new full chunk supersedes any queued partial data for this
@@ -153,10 +259,11 @@ public final class ViaForgeBridge {
                 detail.add(snapshot.sectionY + ":" + snapshot.nonEmptyBlocks);
             }
             LOGGER.info(
-                "[VIA BRIDGE] captured chunk={},{} gen={} minY={} totalSections={} extraSections={}",
+                "[VIA BRIDGE] captured chunk={},{} nettyGen={} renderGen={} minY={} totalSections={} extraSections={}",
                 chunk.getX(),
                 chunk.getZ(),
                 generation,
+                RENDER_GENERATION.get(),
                 minY,
                 worldSectionHeight,
                 detail
@@ -165,7 +272,7 @@ public final class ViaForgeBridge {
     }
 
     public static void captureLight(PacketWrapper wrapper, int sourceBitIndex, byte[] bytes, boolean sky) {
-        captureLight(wrapper, sourceBitIndex, bytes, sky, WORLD_GENERATION.get());
+        captureLight(wrapper, sourceBitIndex, bytes, sky, NETTY_GENERATION.get());
     }
 
     public static void captureLight(
@@ -203,7 +310,7 @@ public final class ViaForgeBridge {
     }
 
     public static void captureBlockUpdate(int x, int y, int z, int modernBlockStateId) {
-        long generation = WORLD_GENERATION.get();
+        long generation = NETTY_GENERATION.get();
         if (y < Offlimits.INSTANCE.getMinBuildHeight() || y >= Offlimits.INSTANCE.getMaxBuildHeight()) {
             return;
         }
@@ -215,7 +322,7 @@ public final class ViaForgeBridge {
         if (wrapper == null || changes == null) {
             return;
         }
-        long generation = WORLD_GENERATION.get();
+        long generation = NETTY_GENERATION.get();
         int sectionY = (int) (packedSectionPosition << 44 >> 44);
         int chunkX = (int) (packedSectionPosition >> 42);
         int chunkZ = (int) (packedSectionPosition << 22 >> 42);
@@ -239,15 +346,13 @@ public final class ViaForgeBridge {
     }
 
     private static void appendLight(int chunkX, int chunkZ, int sectionY, boolean sky, byte[] bytes, boolean trustEdges, long generation) {
-        final long key = ChunkPos.asLong(chunkX, chunkZ);
+        final long chunkPos = ChunkPos.asLong(chunkX, chunkZ);
+        final PendingChunkKey pendingKey = new PendingChunkKey(generation, chunkPos);
         synchronized (LOCK) {
-            if (generation != WORLD_GENERATION.get()) {
-                return;
-            }
-            PendingExtraChunk pending = PENDING.get(key);
-            if (pending == null || pending.generation != generation) {
+            PendingExtraChunk pending = PENDING.get(pendingKey);
+            if (pending == null) {
                 pending = new PendingExtraChunk(generation);
-                PENDING.put(key, pending);
+                PENDING.put(pendingKey, pending);
             }
             pending.lights.add(new LightSnapshot(
                 sectionY,
@@ -270,15 +375,13 @@ public final class ViaForgeBridge {
     }
 
     private static void appendOperation(int chunkX, int chunkZ, PendingOperation operation, long generation) {
-        final long key = ChunkPos.asLong(chunkX, chunkZ);
+        final long chunkPos = ChunkPos.asLong(chunkX, chunkZ);
+        final PendingChunkKey pendingKey = new PendingChunkKey(generation, chunkPos);
         synchronized (LOCK) {
-            if (generation != WORLD_GENERATION.get()) {
-                return;
-            }
-            PendingExtraChunk pending = PENDING.get(key);
-            if (pending == null || pending.generation != generation) {
+            PendingExtraChunk pending = PENDING.get(pendingKey);
+            if (pending == null) {
                 pending = new PendingExtraChunk(generation);
-                PENDING.put(key, pending);
+                PENDING.put(pendingKey, pending);
             }
             pending.operations.add(operation);
         }
@@ -290,7 +393,19 @@ public final class ViaForgeBridge {
             Minecraft.getInstance().execute(new Runnable() {
                 @Override
                 public void run() {
-                    if (generation != WORLD_GENERATION.get()) {
+                    long renderGeneration = RENDER_GENERATION.get();
+                    if (generation < renderGeneration) {
+                        discardPendingChunk(generation, ChunkPos.asLong(chunkX, chunkZ));
+                        return;
+                    }
+                    if (generation > renderGeneration) {
+                        LOGGER.debug(
+                            "[VIA BRIDGE] deferred queued update chunk={},{} nettyGen={} renderGen={}",
+                            chunkX,
+                            chunkZ,
+                            generation,
+                            renderGeneration
+                        );
                         return;
                     }
                     flushIfLoaded(chunkX, chunkZ, generation);
@@ -313,38 +428,84 @@ public final class ViaForgeBridge {
     }
 
     public static void applyPendingChunk(LevelChunk chunk) {
-        applyPendingChunk(chunk, WORLD_GENERATION.get());
+        applyPendingChunk(chunk, RENDER_GENERATION.get(), -1);
+    }
+
+    public static void applyPendingChunk(LevelChunk chunk, int sectionMask) {
+        applyPendingChunk(chunk, RENDER_GENERATION.get(), sectionMask);
     }
 
     private static void applyPendingChunk(LevelChunk chunk, long generation) {
-        if (chunk == null || generation != WORLD_GENERATION.get()) {
+        applyPendingChunk(chunk, generation, -1);
+    }
+
+    private static void applyPendingChunk(LevelChunk chunk, long generation, int sectionMask) {
+        if (chunk == null) {
             return;
         }
-        long key = chunk.getPos().toLong();
-        PendingExtraChunk pending;
-        synchronized (LOCK) {
-            pending = PENDING.get(key);
-            if (pending == null || pending.generation != generation) {
-                if (pending != null) {
-                    PENDING.remove(key, pending);
-                }
-                return;
-            }
-            PENDING.remove(key, pending);
+
+        long renderGeneration = RENDER_GENERATION.get();
+        long chunkPos = chunk.getPos().toLong();
+        if (generation < renderGeneration) {
+            discardPendingChunk(generation, chunkPos);
+            return;
+        }
+        if (generation > renderGeneration) {
+            LOGGER.warn(
+                "[VIA BRIDGE] chunk apply waiting for render transition chunk={},{} nettyGen={} renderGen={}",
+                chunk.getPos().x,
+                chunk.getPos().z,
+                generation,
+                renderGeneration
+            );
+            return;
         }
 
+        PendingChunkKey pendingKey = new PendingChunkKey(generation, chunkPos);
+        PendingExtraChunk pending;
+        synchronized (LOCK) {
+            pending = PENDING.get(pendingKey);
+            if (pending == null) {
+                return;
+            }
+            PENDING.remove(pendingKey);
+        }
+
+        List<Integer> restoredSections = new ArrayList<Integer>();
         try {
             for (SectionSnapshot snapshot : pending.sections.values()) {
                 applySection(chunk, snapshot);
+                restoredSections.add(snapshot.sectionY);
             }
             for (PendingOperation operation : pending.operations) {
                 operation.apply(chunk);
             }
+
+            // Packet heightmaps only describe the legacy Y=0..255 window.
+            // Rebuild every map from the expanded section array after restoring
+            // the negative and positive overflow sections.
+            Heightmap.primeHeightmaps(chunk, EnumSet.allOf(Heightmap.Types.class));
+
+            if (sectionMask == 0 && !restoredSections.isEmpty()) {
+                LOGGER.info(
+                    "[VIA BRIDGE] restored negative-only chunk={},{} packetMask=0x0 nettyGen={} renderGen={} sections={} heightmapsPrimed=true",
+                    chunk.getPos().x,
+                    chunk.getPos().z,
+                    generation,
+                    renderGeneration,
+                    restoredSections
+                );
+            }
+        } catch (Throwable throwable) {
+            LOGGER.error("[VIA BRIDGE] apply failed for chunk {},{}", chunk.getPos().x, chunk.getPos().z, throwable);
+        }
+
+        try {
             for (LightSnapshot light : pending.lights) {
                 applyLight(chunk, light);
             }
         } catch (Throwable throwable) {
-            LOGGER.error("[VIA BRIDGE] apply failed for chunk {},{}", chunk.getPos().x, chunk.getPos().z, throwable);
+            LOGGER.error("[VIA BRIDGE] light apply failed for chunk {},{}", chunk.getPos().x, chunk.getPos().z, throwable);
         }
     }
 
@@ -355,6 +516,8 @@ public final class ViaForgeBridge {
             return;
         }
 
+        LevelChunkSection previousSection = sections[sectionIndex];
+        boolean wasEmpty = previousSection == null || LevelChunkSection.isEmpty(previousSection);
         LevelChunkSection section = new LevelChunkSection(snapshot.sectionY << 4);
         for (int index = 0; index < snapshot.states.length; index++) {
             int x = index & 15;
@@ -369,6 +532,12 @@ public final class ViaForgeBridge {
         }
         section.recalcBlockCounts();
         sections[sectionIndex] = section;
+        if (wasEmpty != section.isEmpty()) {
+            chunk.getLightEngine().updateSectionStatus(
+                SectionPos.of(chunk.getPos(), snapshot.sectionY),
+                section.isEmpty()
+            );
+        }
         markSectionDirty(chunk.getPos().x, snapshot.sectionY, chunk.getPos().z);
 
         if (snapshot.sectionY < 0 && !loggedFirstNegativeApply) {
@@ -426,6 +595,35 @@ public final class ViaForgeBridge {
             if (EMBEDDIUM_FAILURE_LOGGED.compareAndSet(false, true)) {
                 LOGGER.error("[VIA BRIDGE] Embeddium section rebuild failed", throwable);
             }
+        }
+    }
+
+    private static final class PendingChunkKey {
+        private final long generation;
+        private final long chunkPos;
+
+        private PendingChunkKey(long generation, long chunkPos) {
+            this.generation = generation;
+            this.chunkPos = chunkPos;
+        }
+
+        @Override
+        public int hashCode() {
+            int result = (int) (this.generation ^ (this.generation >>> 32));
+            result = 31 * result + (int) (this.chunkPos ^ (this.chunkPos >>> 32));
+            return result;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof PendingChunkKey)) {
+                return false;
+            }
+            PendingChunkKey that = (PendingChunkKey) other;
+            return this.generation == that.generation && this.chunkPos == that.chunkPos;
         }
     }
 
