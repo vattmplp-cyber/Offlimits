@@ -505,9 +505,11 @@ public final class ViaForgeBridge {
                 operation.apply(chunk);
             }
 
-            // Replace the packet's legacy-window heightmap values with freshly
-            // computed maps spanning the complete expanded build-height range.
-            rebuildHeightmaps(chunk);
+            if (!restoredSections.isEmpty()) {
+                // Replace the packet's legacy-window heightmap values with freshly
+                // computed maps spanning the complete expanded build-height range.
+                rebuildHeightmaps(chunk);
+            }
 
             if (sectionMask == 0 && !restoredSections.isEmpty()) {
                 LOGGER.info(
