@@ -69,6 +69,35 @@ tasks.register("inspectViaForgeArtifact") {
 
         def jar = new java.util.jar.JarFile(viaForgeJar)
         try {
+            def manifestEntry = jar.getEntry("META-INF/MANIFEST.MF")
+            if (manifestEntry != null) {
+                println "[VIAFORGE INSPECT] ===== META-INF/MANIFEST.MF ====="
+                jar.getInputStream(manifestEntry).withReader("UTF-8") { reader ->
+                    reader.eachLine { line -> println "[VIAFORGE META] ${line}" }
+                }
+            } else {
+                println "[VIAFORGE META] META-INF/MANIFEST.MF missing"
+            }
+
+            ["META-INF/mods.toml", "plugin.yml", "mcmod.info"].each { metadataPath ->
+                def metadataEntry = jar.getEntry(metadataPath)
+                if (metadataEntry != null) {
+                    println "[VIAFORGE INSPECT] ===== ${metadataPath} ====="
+                    jar.getInputStream(metadataEntry).withReader("UTF-8") { reader ->
+                        reader.eachLine { line -> println "[VIAFORGE META] ${line}" }
+                    }
+                }
+            }
+
+            def mavenMetadata = Collections.list(jar.entries()).findAll { entry ->
+                !entry.directory && entry.name.startsWith("META-INF/maven/") && entry.name.endsWith("pom.properties")
+            }.sort { it.name }
+            mavenMetadata.each { entry ->
+                println "[VIAFORGE INSPECT] ===== ${entry.name} ====="
+                jar.getInputStream(entry).withReader("UTF-8") { reader ->
+                    reader.eachLine { line -> println "[VIAFORGE META] ${line}" }
+                }
+            }
             def entries = Collections.list(jar.entries())
             def targetEntries = entries.findAll { entry ->
                 !entry.directory && (
@@ -123,18 +152,39 @@ tasks.register("inspectViaForgeArtifact") {
                 }
             }
 
-            def selectedClass = project.findProperty("viaForgeJavapClass")
-            if (selectedClass != null) {
-                def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
-                def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", selectedClass.toString())
-                    .redirectErrorStream(true)
-                    .start()
-                process.inputStream.withReader("UTF-8") { reader ->
-                    reader.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
-                }
-                int exitCode = process.waitFor()
-                if (exitCode != 0) {
-                    throw new GradleException("javap failed for ${selectedClass} with exit code ${exitCode}")
+            def defaultJavapClasses = [
+                "com.viaversion.viabackwards.protocol.v1_21_2to1_21.Protocol1_21_2To1_21",
+                "com.viaversion.viabackwards.protocol.v1_21_2to1_21.rewriter.EntityPacketRewriter1_21_2",
+                "com.viaversion.viabackwards.protocol.v1_21_2to1_21.storage.PlayerStorage",
+                "com.viaversion.viabackwards.protocol.v1_21_2to1_21.task.PlayerPacketsTickTask",
+                "com.viaversion.viabackwards.protocol.v1_21_4to1_21_2.Protocol1_21_4To1_21_2",
+                "com.viaversion.viabackwards.protocol.v1_21_4to1_21_2.rewriter.EntityPacketRewriter1_21_4",
+                "com.viaversion.viabackwards.protocol.v1_21_5to1_21_4.Protocol1_21_5To1_21_4",
+                "com.viaversion.viabackwards.protocol.v1_21_5to1_21_4.rewriter.EntityPacketRewriter1_21_5",
+                "com.viaversion.viabackwards.protocol.v1_21_9to1_21_7.Protocol1_21_9To1_21_7",
+                "com.viaversion.viabackwards.protocol.v1_21_9to1_21_7.rewriter.EntityPacketRewriter1_21_9",
+                "com.viaversion.viabackwards.protocol.v1_21_11to1_21_9.Protocol1_21_11To1_21_9",
+                "com.viaversion.viabackwards.protocol.v1_21_11to1_21_9.rewriter.EntityPacketRewriter1_21_11"
+            ]
+            def requestedClasses = project.findProperty("viaForgeJavapClass") != null
+                ? [project.findProperty("viaForgeJavapClass").toString()]
+                : defaultJavapClasses
+            def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
+            requestedClasses.each { selectedClass ->
+                def classEntry = selectedClass.replace(".", "/") + ".class"
+                if (jar.getEntry(classEntry) == null) {
+                    println "[VIAFORGE JAVAP] class unavailable in this artifact: ${selectedClass}"
+                } else {
+                    println "[VIAFORGE JAVAP] ===== ${selectedClass} ====="
+                    def process = new ProcessBuilder(javap, "-classpath", viaForgeJar.absolutePath, "-p", "-c", "-constants", selectedClass)
+                        .redirectErrorStream(true)
+                        .start()
+                    def output = process.inputStream.getText("UTF-8")
+                    int exitCode = process.waitFor()
+                    if (exitCode != 0) {
+                        throw new GradleException("javap failed for ${selectedClass} with exit code ${exitCode}: ${output}")
+                    }
+                    output.eachLine { line -> println "[VIAFORGE JAVAP] ${line}" }
                 }
             }
         } finally {
@@ -292,9 +342,8 @@ tasks.register("inspectJoinBytecode") {
                     println "[JOIN BYTECODE] optional class/methods unavailable: ${target.name}"
                     return
                 }
-                throw new GradleException(
-                    "No requested methods found for ${target.name}; javap output was:\n${output}"
-                )
+                println "[JOIN BYTECODE] no requested mapped methods found for ${target.name}; continuing with remaining diagnostic targets"
+                return
             }
 
             println "[JOIN BYTECODE] ===== ${target.name} ====="
