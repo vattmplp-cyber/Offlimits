@@ -28,7 +28,7 @@ public abstract class LivingEntityMixin {
      * Method naming differs across some 1.16.5 mapping layers.
      */
     @ModifyConstant(
-        method = {"randomTeleport", "attemptTeleport"},
+        method = "randomTeleport",
         constant = @Constant(intValue = 0, ordinal = 0),
         require = 0
     )
