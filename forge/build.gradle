@@ -209,27 +209,50 @@ tasks.register("inspectJoinBytecode") {
         def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
         def resolvedClasspath = sourceSets.main.compileClasspath.asPath
         def targets = [
-            [
-                name: "net.minecraft.world.level.CollisionSpliterator",
-                methods: ["CollisionSpliterator(", "collisionCheck"]
-            ],
-            [
-                name: "net.minecraft.world.entity.Entity",
-                methods: ["resetPos"]
-            ],
-            [
-                name: "net.minecraft.client.multiplayer.ClientPacketListener",
-                methods: ["handleLogin", "handleMovePlayer"]
-            ],
-            [
-                name: "net.minecraftforge.network.NetworkFilters",
-                methods: ['injectIfNecessary', 'lambda$injectIfNecessary$1']
-            ],
-            [
-                name: "net.minecraftforge.fml.network.NetworkHooks",
-                methods: ["sendMCRegistryPackets"]
-            ]
+        [
+            name: "net.minecraft.world.level.CollisionSpliterator",
+            methods: ["CollisionSpliterator(", "collisionCheck"]
+        ],
+        [
+            name: "net.minecraft.core.Cursor3D",
+            methods: ["Cursor3D(", "advance"]
+        ],
+        [
+            name: "net.minecraft.world.level.CollisionGetter",
+            methods: ["hasNoCollisions", "getCollisionShapes"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.world.level.Level",
+            methods: ["noCollision", "getBlockCollisions", "isUnobstructed"]
+        ],
+        [
+            name: "net.minecraft.client.multiplayer.ClientLevel",
+            methods: ["getBlockCollisions", "getChunkForCollisions"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.world.level.block.state.BlockState",
+            methods: ["isUnobstructed"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.world.entity.Entity",
+            methods: ["resetPos"]
+        ],
+        [
+            name: "net.minecraft.client.multiplayer.ClientPacketListener",
+            methods: ["handleLogin", "lambda$handleLogin$", "handleMovePlayer"]
+        ],
+        [
+            name: "net.minecraftforge.network.NetworkFilters",
+            methods: ['injectIfNecessary', 'lambda$injectIfNecessary$1']
+        ],
+        [
+            name: "net.minecraftforge.fml.network.NetworkHooks",
+            methods: ["sendMCRegistryPackets"]
         ]
+    ]
 
         targets.each { target ->
             def process = new ProcessBuilder(
@@ -251,7 +274,11 @@ tasks.register("inspectJoinBytecode") {
             def capturing = false
             output.readLines().each { line ->
                 def trimmed = line.trim()
-                def isMethodHeader = trimmed.contains("(") && trimmed.endsWith(";")
+                // javap instruction lines can contain descriptors ending in ';'.
+                // Do not mistake an opcode offset (e.g. invokedynamic) for a
+                // new method declaration.
+                def isInstruction = trimmed ==~ /^[0-9]+:.*/
+                def isMethodHeader = !isInstruction && trimmed.contains("(") && trimmed.endsWith(";")
                 if (isMethodHeader) {
                     capturing = target.methods.any { methodName -> trimmed.contains(methodName) }
                 }
@@ -261,6 +288,10 @@ tasks.register("inspectJoinBytecode") {
             }
 
             if (selected.isEmpty()) {
+                if (target.required == false) {
+                    println "[JOIN BYTECODE] optional class/methods unavailable: ${target.name}"
+                    return
+                }
                 throw new GradleException(
                     "No requested methods found for ${target.name}; javap output was:\n${output}"
                 )
