@@ -11,12 +11,12 @@ public abstract class LivingEntityMixin {
     /**
      * When the client is briefly missing a chunk, vanilla only applies its
      * unloaded-ground fallback above Y=0. Below zero that made entities stop
-     * applying the normal downward motion. This is the fourth 0.0D constant
-     * in travel: the first three are movement-vector components.
+     * applying the normal downward motion. This is the final 0.0D constant
+     * in travel; earlier constants are movement-vector components and fall tests.
      */
     @ModifyConstant(
         method = "travel",
-        constant = @Constant(doubleValue = 0.0D, ordinal = 3),
+        constant = @Constant(doubleValue = 0.0D, ordinal = 6),
         require = 0
     )
     private double offlimits$minimumLoadedTravelY(double original) {
