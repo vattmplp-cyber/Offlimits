@@ -1,5 +1,7 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
+
 import com.blackgear.offlimits.Offlimits;
 import com.viaversion.viaversion.api.data.entity.EntityTracker;
 import com.viaversion.viaversion.api.minecraft.chunks.Chunk;
