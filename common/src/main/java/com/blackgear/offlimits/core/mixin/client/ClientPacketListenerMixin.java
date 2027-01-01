@@ -1,6 +1,7 @@
 package com.blackgear.offlimits.core.mixin.client;
 
 import com.blackgear.offlimits.Offlimits;
+import com.blackgear.offlimits.core.mixin.client.HeightCollisionTrace;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
@@ -17,6 +18,7 @@ public class ClientPacketListenerMixin {
     )
     private void offlimits$logInitialWorld(ClientboundLoginPacket packet, CallbackInfo ci) {
         Offlimits.LOGGER.info("[WORLD SWITCH] type=join dimension={}", packet.getDimension());
+        HeightCollisionTrace.inspect("join");
     }
 
     @Inject(
@@ -25,5 +27,6 @@ public class ClientPacketListenerMixin {
     )
     private void offlimits$logRespawnWorld(ClientboundRespawnPacket packet, CallbackInfo ci) {
         Offlimits.LOGGER.info("[WORLD SWITCH] type=respawn dimension={}", packet.getDimension());
+        HeightCollisionTrace.inspect("respawn");
     }
 }

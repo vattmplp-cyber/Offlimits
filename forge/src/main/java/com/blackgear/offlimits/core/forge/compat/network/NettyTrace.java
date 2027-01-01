@@ -47,17 +47,18 @@ public final class NettyTrace {
             return;
         }
 
-        // Observe framed payloads after the length splitter but before
-        // vanilla's packet decoder turns the ByteBuf into a Packet instance.
-        String target = pipeline.context("decoder") != null ? "decoder" : null;
-        if (target == null) {
-            for (String name : pipeline.names()) {
-                Object handler = pipeline.get(name);
-                if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
-                    target = name;
-                    break;
-                }
+        // Prefer the boundary before ViaForge translates an inbound packet.
+        // Fall back to vanilla's decoder when ViaForge is not installed.
+        String target = null;
+        for (String name : pipeline.names()) {
+            Object handler = pipeline.get(name);
+            if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
+                target = name;
+                break;
             }
+        }
+        if (target == null && pipeline.context("decoder") != null) {
+            target = "decoder";
         }
 
         if (target == null) {
@@ -110,10 +111,11 @@ public final class NettyTrace {
             if (trigger) {
                 LOGGER.info("[NETTY TRACE] transition packet observed; recent packet history follows");
                 dumpLocked(trace, "transition " + packetName);
-                trace.afterTrigger = 15;
-            } else if (trace.afterTrigger > 0) {
+                trace.packetsAfterTrigger = 15;
+                trace.rawAfterTrigger = 15;
+            } else if (trace.packetsAfterTrigger > 0) {
                 LOGGER.info("[NETTY TRACE] {}", event);
-                trace.afterTrigger--;
+                trace.packetsAfterTrigger--;
             }
         }
     }
@@ -131,9 +133,9 @@ public final class NettyTrace {
         synchronized (STATES) {
             TraceState trace = stateFor(channel);
             trace.addRaw(event);
-            if (trace.afterTrigger > 0) {
+            if (trace.rawAfterTrigger > 0) {
                 LOGGER.info("[NETTY TRACE] {}", event);
-                trace.afterTrigger--;
+                trace.rawAfterTrigger--;
             }
         }
     }
@@ -235,7 +237,8 @@ public final class NettyTrace {
     private static final class TraceState {
         private final Deque<String> packets = new ArrayDeque<String>(15);
         private final Deque<String> rawFrames = new ArrayDeque<String>(15);
-        private int afterTrigger;
+        private int packetsAfterTrigger;
+        private int rawAfterTrigger;
 
         private void addPacket(String event) {
             while (this.packets.size() >= 15) {

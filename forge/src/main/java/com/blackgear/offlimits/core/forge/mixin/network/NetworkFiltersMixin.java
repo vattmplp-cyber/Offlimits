@@ -20,13 +20,13 @@ public abstract class NetworkFiltersMixin {
     private static final Logger OFFLIMITS_LOGGER = LogManager.getLogger("offlimits");
 
     @Redirect(
-        method = {"injectIfNecessary", "lambda$injectIfNecessary$0", "lambda$injectIfNecessary$1"},
+        method = "lambda$injectIfNecessary$0",
         at = @At(
             value = "INVOKE",
             target = "Lio/netty/channel/ChannelPipeline;addBefore(Ljava/lang/String;Ljava/lang/String;Lio/netty/channel/ChannelHandler;)Lio/netty/channel/ChannelPipeline;"
         ),
         remap = false,
-        require = 0
+        require = 1
     )
     private static ChannelPipeline offlimits$addFilterOnlyWhenMissing(
         ChannelPipeline pipeline,
