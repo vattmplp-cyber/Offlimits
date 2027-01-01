@@ -1,7 +1,6 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
 import com.blackgear.offlimits.core.forge.compat.via.ViaResourcePackIdQueue;
-import com.viaversion.viabackwards.protocol.v1_20_3to1_20_2.storage.ResourcepackIDStorage;
 import com.viaversion.viaversion.api.connection.StorableObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,6 +11,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 /**
  * Preserve each 1.21.x resource-pack UUID while ViaBackwards translates the
  * push and legacy 1.16.5 status response through the 1.20.3 -> 1.20.2 bridge.
+ * The concrete ResourcepackIDStorage is deliberately referenced by class name:
+ * its published binary extends a Java-16 record compatibility stub.
  */
 @Pseudo
 @Mixin(
@@ -30,10 +31,8 @@ public abstract class ViaResourcePackIdMixin {
         require = 1
     )
     private void offlimits$enqueueResourcePackId(UserConnection connection, StorableObject storage) {
-        if (storage instanceof ResourcepackIDStorage) {
-            // This storage is read only by the adjacent status handler. Do not
-            // overwrite the protocol's one-slot store; the FIFO is authoritative.
-            ViaResourcePackIdQueue.enqueue(connection, (ResourcepackIDStorage) storage);
+        if (ViaResourcePackIdQueue.isResourcePackStorage(storage)) {
+            ViaResourcePackIdQueue.enqueue(connection, storage);
         } else {
             connection.put(storage);
         }
@@ -53,7 +52,7 @@ public abstract class ViaResourcePackIdMixin {
         UserConnection connection,
         Class<? extends StorableObject> storageType
     ) {
-        ResourcepackIDStorage storage = ViaResourcePackIdQueue.poll(connection);
+        StorableObject storage = ViaResourcePackIdQueue.poll(connection);
         return storage != null ? storage : connection.get(storageType);
     }
 }
