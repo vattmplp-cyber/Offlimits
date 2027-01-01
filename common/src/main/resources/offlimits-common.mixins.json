@@ -7,6 +7,8 @@
     "ProtoChunkAccessor",
     "common.ConfiguredWorldCarverAccessor",
     "common.DimensionTypeAccessor",
+    "common.entity.EntityMixin",
+    "common.entity.LivingEntityMixin",
     "common.level.BiomeDefaultFeaturesMixin",
     "common.level.BiomeMixin",
     "common.level.BlockGetterMixin",
