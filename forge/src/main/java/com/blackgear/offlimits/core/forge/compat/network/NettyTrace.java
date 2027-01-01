@@ -107,7 +107,7 @@ public final class NettyTrace {
 
         synchronized (STATES) {
             TraceState trace = stateFor(channel == null ? connection : channel);
-            trace.add(event);
+            trace.addPacket(event);
             if (trigger) {
                 LOGGER.info("[NETTY TRACE] transition packet observed; recent packet history follows");
                 dumpLocked(trace, "transition " + packetName);
@@ -131,7 +131,7 @@ public final class NettyTrace {
 
         synchronized (STATES) {
             TraceState trace = stateFor(channel);
-            trace.add(event);
+            trace.addRaw(event);
             if (trace.afterTrigger > 0) {
                 LOGGER.info("[NETTY TRACE] {}", event);
                 trace.afterTrigger--;
@@ -223,21 +223,33 @@ public final class NettyTrace {
     }
 
     private static void dumpLocked(TraceState trace, String reason) {
-        LOGGER.info("[NETTY TRACE] {}: last {} packet events", reason, trace.events.size());
-        for (String event : trace.events) {
-            LOGGER.info("[NETTY TRACE] history {}", event);
+        LOGGER.info("[NETTY TRACE] {}: last {} decoded packet events", reason, trace.packets.size());
+        for (String event : trace.packets) {
+            LOGGER.info("[NETTY TRACE] packet {}", event);
+        }
+        LOGGER.info("[NETTY TRACE] {}: last {} raw inbound frame IDs", reason, trace.rawFrames.size());
+        for (String event : trace.rawFrames) {
+            LOGGER.info("[NETTY TRACE] raw {}", event);
         }
     }
 
     private static final class TraceState {
-        private final Deque<String> events = new ArrayDeque<String>(15);
+        private final Deque<String> packets = new ArrayDeque<String>(15);
+        private final Deque<String> rawFrames = new ArrayDeque<String>(15);
         private int afterTrigger;
 
-        private void add(String event) {
-            while (this.events.size() >= 15) {
-                this.events.removeFirst();
+        private void addPacket(String event) {
+            while (this.packets.size() >= 15) {
+                this.packets.removeFirst();
             }
-            this.events.addLast(event);
+            this.packets.addLast(event);
+        }
+
+        private void addRaw(String event) {
+            while (this.rawFrames.size() >= 15) {
+                this.rawFrames.removeFirst();
+            }
+            this.rawFrames.addLast(event);
         }
     }
 
