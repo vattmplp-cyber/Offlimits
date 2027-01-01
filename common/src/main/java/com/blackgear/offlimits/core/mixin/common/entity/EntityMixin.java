@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 @Mixin(Entity.class)
 public abstract class EntityMixin {
     @ModifyConstant(
-        method = "afterSpawn",
+        method = "resetPos()V",
         constant = @Constant(doubleValue = 0.0D),
         require = 0
     )
