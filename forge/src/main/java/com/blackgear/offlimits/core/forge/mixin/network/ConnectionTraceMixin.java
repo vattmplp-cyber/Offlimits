@@ -6,7 +6,6 @@ import io.netty.channel.ChannelHandlerContext;
 import javax.annotation.Nullable;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
