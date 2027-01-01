@@ -35,4 +35,14 @@ public abstract class ViaBridgeClientPacketListenerMixin {
             ViaForgeBridge.onNettyWorldTransition(packet, "respawn");
         }
     }
+
+    @Inject(method = "handleLogin(Lnet/minecraft/network/protocol/game/ClientboundLoginPacket;)V", at = @At("TAIL"))
+    private void offlimits$flushAfterJoin(ClientboundLoginPacket packet, CallbackInfo ci) {
+        ViaForgeBridge.flushReadyPendingChunks();
+    }
+
+    @Inject(method = "handleRespawn(Lnet/minecraft/network/protocol/game/ClientboundRespawnPacket;)V", at = @At("TAIL"))
+    private void offlimits$flushAfterRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
+        ViaForgeBridge.flushReadyPendingChunks();
+    }
 }
