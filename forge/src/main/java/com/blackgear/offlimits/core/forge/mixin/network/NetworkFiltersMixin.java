@@ -28,7 +28,7 @@ public abstract class NetworkFiltersMixin {
         remap = false,
         require = 0
     )
-    private ChannelPipeline offlimits$addFilterOnlyWhenMissing(
+    private static ChannelPipeline offlimits$addFilterOnlyWhenMissing(
         ChannelPipeline pipeline,
         String baseName,
         String handlerName,
