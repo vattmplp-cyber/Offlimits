@@ -1,5 +1,7 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
+
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
