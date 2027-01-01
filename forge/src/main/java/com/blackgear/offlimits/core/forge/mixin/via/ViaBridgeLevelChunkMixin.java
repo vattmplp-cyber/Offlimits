@@ -1,5 +1,7 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
+import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
+
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
