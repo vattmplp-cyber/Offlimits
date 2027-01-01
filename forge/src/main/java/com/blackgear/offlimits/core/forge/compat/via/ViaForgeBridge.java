@@ -15,7 +15,7 @@ import com.viaversion.viaversion.api.type.Types;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -111,32 +111,27 @@ public final class ViaForgeBridge {
         int discarded;
         synchronized (LOCK) {
             pairedGeneration = TRANSITION_GENERATIONS.remove(packet);
-            if (pairedGeneration != null) {
-                if (pairedGeneration.longValue() != incremented) {
-                    LOGGER.warn(
-                        "[VIA BRIDGE] transition pairing corrected nettyGen={} renderIncrement={} reason={}",
-                        pairedGeneration,
-                        incremented,
-                        reason
-                    );
-                    RENDER_GENERATION.set(pairedGeneration.intValue());
-                }
-            } else {
-                long nettyGeneration = NETTY_GENERATION.get();
+            if (pairedGeneration == null) {
                 LOGGER.warn(
-                    "[VIA BRIDGE] render transition has no Netty packet pair nettyGen={} renderIncrement={} reason={}",
-                    nettyGeneration,
+                    "[VIA BRIDGE] render transition has no Netty packet pair nettyGen={} renderGen={} reason={}",
+                    NETTY_GENERATION.get(),
                     incremented,
                     reason
                 );
-                // Do not let an unmatched render-only call move the world token
-                // beyond the packet generation used by the Netty capture path.
-                if (incremented > nettyGeneration) {
-                    RENDER_GENERATION.set((int) nettyGeneration);
-                }
+            } else if (pairedGeneration.longValue() != incremented) {
+                LOGGER.warn(
+                    "[VIA BRIDGE] Netty/Render transition mismatch nettyPacketGen={} nettyGenNow={} renderGen={} reason={}",
+                    pairedGeneration,
+                    NETTY_GENERATION.get(),
+                    incremented,
+                    reason
+                );
             }
 
-            renderGeneration = RENDER_GENERATION.get();
+            // This counter is render-thread-owned and always advances exactly
+            // once for each render-thread packet dispatch. Never roll it back
+            // to compensate for a missing or extra Netty event.
+            renderGeneration = incremented;
             discarded = discardPendingBefore(renderGeneration);
             loggedFirstNegativeApply = false;
         }
@@ -170,6 +165,35 @@ public final class ViaForgeBridge {
     private static void discardPendingChunk(long generation, long chunkPos) {
         synchronized (LOCK) {
             PENDING.remove(new PendingChunkKey(generation, chunkPos));
+        }
+    }
+
+    /**
+     * Retry data captured ahead of the render-thread packet dispatch. This is
+     * called at handler TAIL, after Login/Respawn has installed the new level.
+     */
+    public static void flushReadyPendingChunks() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread() || minecraft.level == null || minecraft.level.getChunkSource() == null) {
+            return;
+        }
+
+        final long renderGeneration = RENDER_GENERATION.get();
+        final List<PendingChunkKey> ready = new ArrayList<PendingChunkKey>();
+        synchronized (LOCK) {
+            for (PendingChunkKey key : PENDING.keySet()) {
+                if (key.generation == renderGeneration) {
+                    ready.add(key);
+                }
+            }
+        }
+
+        for (PendingChunkKey key : ready) {
+            ChunkPos pos = new ChunkPos(key.chunkPos);
+            LevelChunk chunk = minecraft.level.getChunkSource().getChunk(pos.x, pos.z, ChunkStatus.FULL, false);
+            if (chunk != null) {
+                applyPendingChunk(chunk, key.generation, -1);
+            }
         }
     }
 
@@ -432,7 +456,7 @@ public final class ViaForgeBridge {
     }
 
     public static void applyPendingChunk(LevelChunk chunk, int sectionMask) {
-        applyPendingChunk(chunk, RENDER_GENERATION.get(), sectionMask);
+        applyPendingChunk(chunk, NETTY_GENERATION.get(), sectionMask);
     }
 
     private static void applyPendingChunk(LevelChunk chunk, long generation) {
@@ -481,10 +505,9 @@ public final class ViaForgeBridge {
                 operation.apply(chunk);
             }
 
-            // Packet heightmaps only describe the legacy Y=0..255 window.
-            // Rebuild every map from the expanded section array after restoring
-            // the negative and positive overflow sections.
-            Heightmap.primeHeightmaps(chunk, EnumSet.allOf(Heightmap.Types.class));
+            // Replace the packet's legacy-window heightmap values with freshly
+            // computed maps spanning the complete expanded build-height range.
+            rebuildHeightmaps(chunk);
 
             if (sectionMask == 0 && !restoredSections.isEmpty()) {
                 LOGGER.info(
@@ -506,6 +529,44 @@ public final class ViaForgeBridge {
             }
         } catch (Throwable throwable) {
             LOGGER.error("[VIA BRIDGE] light apply failed for chunk {},{}", chunk.getPos().x, chunk.getPos().z, throwable);
+        }
+    }
+
+    private static void rebuildHeightmaps(LevelChunk chunk) {
+        Heightmap.Types[] types = new Heightmap.Types[] {
+            Heightmap.Types.MOTION_BLOCKING,
+            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            Heightmap.Types.OCEAN_FLOOR,
+            Heightmap.Types.WORLD_SURFACE
+        };
+
+        Map<Heightmap.Types, Heightmap> rebuilt = new EnumMap<Heightmap.Types, Heightmap>(Heightmap.Types.class);
+        for (Heightmap.Types type : types) {
+            rebuilt.put(type, new Heightmap(chunk, type));
+        }
+
+        BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
+        int minY = Offlimits.INSTANCE.getMinBuildHeight();
+        int maxY = Offlimits.INSTANCE.getMaxBuildHeight();
+        int minBlockX = chunk.getPos().getMinBlockX();
+        int minBlockZ = chunk.getPos().getMinBlockZ();
+
+        // A newly constructed map starts at minBuildHeight. Scan bottom-up so
+        // every matching block raises the column to its actual highest surface.
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                for (int y = minY; y < maxY; y++) {
+                    position.set(minBlockX + x, y, minBlockZ + z);
+                    BlockState state = chunk.getBlockState(position);
+                    for (Heightmap map : rebuilt.values()) {
+                        map.update(x, y, z, state);
+                    }
+                }
+            }
+        }
+
+        for (Map.Entry<Heightmap.Types, Heightmap> entry : rebuilt.entrySet()) {
+            chunk.setHeightmap(entry.getKey(), entry.getValue().getRawData());
         }
     }
 
