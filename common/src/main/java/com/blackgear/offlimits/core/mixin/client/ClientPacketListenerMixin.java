@@ -1,7 +1,6 @@
 package com.blackgear.offlimits.core.mixin.client;
 
 import com.blackgear.offlimits.Offlimits;
-import com.blackgear.offlimits.core.mixin.client.HeightCollisionTrace;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;

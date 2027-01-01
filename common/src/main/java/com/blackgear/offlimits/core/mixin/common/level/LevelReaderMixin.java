@@ -14,6 +14,9 @@ public interface LevelReaderMixin {
     /**
      * Treat negative-Y positions as loaded when their X/Z chunk is present,
      * while rejecting positions outside the configured vertical build range.
+     *
+     * @author Offlimits
+     * @reason The vanilla point check has no configurable vertical interval.
      */
     @Overwrite @Deprecated
     default boolean hasChunkAt(BlockPos pos) {
@@ -25,6 +28,9 @@ public interface LevelReaderMixin {
 
     /**
      * Route the Forge radius overload through the patched Y-aware chunk check.
+     *
+     * @author Offlimits
+     * @reason Ensure the radius overload uses Offlimits' dynamic build limits.
      */
     @Overwrite
     default boolean isAreaLoaded(BlockPos center, int range) {
