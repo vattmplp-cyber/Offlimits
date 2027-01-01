@@ -4,7 +4,8 @@
   "package": "com.blackgear.offlimits.core.forge.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
-    "network.NetworkFiltersMixin"
+    "network.NetworkFiltersMixin",
+    "network.NetworkHooksTraceMixin"
   ],
   "client": [
     "embeddium.ChunkRenderColumnMixin",

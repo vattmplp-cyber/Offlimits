@@ -1,6 +1,7 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
 import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
+import com.blackgear.offlimits.Offlimits;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -38,7 +39,9 @@ public abstract class ViaBridgeClientPacketListenerMixin {
 
     @Inject(method = "handleLogin(Lnet/minecraft/network/protocol/game/ClientboundLoginPacket;)V", at = @At("TAIL"))
     private void offlimits$flushAfterJoin(ClientboundLoginPacket packet, CallbackInfo ci) {
+        Offlimits.LOGGER.info("[JOIN TRACE] ClientPacketListener handleLogin TAIL entered; queueing Via sidecar restores");
         ViaForgeBridge.flushReadyPendingChunks();
+        Offlimits.LOGGER.info("[JOIN TRACE] ClientPacketListener handleLogin TAIL sidecar queue returned");
     }
 
     @Inject(method = "handleRespawn(Lnet/minecraft/network/protocol/game/ClientboundRespawnPacket;)V", at = @At("TAIL"))

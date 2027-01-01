@@ -22,6 +22,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
@@ -52,6 +57,20 @@ public final class ViaForgeBridge {
     private static final AtomicInteger NETTY_GENERATION = new AtomicInteger();
     private static final AtomicInteger RENDER_GENERATION = new AtomicInteger();
     private static final AtomicBoolean EMBEDDIUM_FAILURE_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean PENDING_APPLY_SCHEDULED = new AtomicBoolean();
+    private static final ConcurrentLinkedQueue<QueuedPendingApply> PENDING_APPLY_QUEUE =
+        new ConcurrentLinkedQueue<QueuedPendingApply>();
+    private static final Map<PendingChunkKey, QueuedPendingApply> QUEUED_PENDING_APPLIES =
+        new ConcurrentHashMap<PendingChunkKey, QueuedPendingApply>();
+    private static final ScheduledExecutorService PENDING_APPLY_SCHEDULER =
+        Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable runnable) {
+                Thread thread = new Thread(runnable, "Offlimits-ViaBridge-Apply");
+                thread.setDaemon(true);
+                return thread;
+            }
+        });
     private static final Map<PendingChunkKey, PendingExtraChunk> PENDING =
         new HashMap<PendingChunkKey, PendingExtraChunk>();
     private static final Map<Object, Long> TRANSITION_GENERATIONS =
@@ -189,11 +208,116 @@ public final class ViaForgeBridge {
         }
 
         for (PendingChunkKey key : ready) {
-            ChunkPos pos = new ChunkPos(key.chunkPos);
-            LevelChunk chunk = minecraft.level.getChunkSource().getChunk(pos.x, pos.z, ChunkStatus.FULL, false);
-            if (chunk != null) {
-                applyPendingChunk(chunk, key.generation, -1);
+            enqueuePendingApply(key, -1);
+        }
+        if (!ready.isEmpty()) {
+            LOGGER.info("[JOIN TRACE] queued {} deferred Via chunk restores", ready.size());
+        }
+    }
+
+    /**
+     * Enqueue sidecar restoration after a chunk packet has been decoded. The
+     * expensive section and heightmap work is deliberately not done in the
+     * LevelChunk packet-handler callback.
+     */
+    public static void queuePendingChunkApply(LevelChunk chunk, int sectionMask) {
+        if (chunk == null) {
+            return;
+        }
+        PendingChunkKey key = new PendingChunkKey(
+            NETTY_GENERATION.get(),
+            chunk.getPos().toLong()
+        );
+        enqueuePendingApply(key, sectionMask);
+    }
+
+    private static void enqueuePendingApply(PendingChunkKey key, int sectionMask) {
+        synchronized (LOCK) {
+            if (!PENDING.containsKey(key)) {
+                return;
             }
+        }
+
+        QueuedPendingApply candidate = new QueuedPendingApply(key, sectionMask);
+        QueuedPendingApply existing = QUEUED_PENDING_APPLIES.putIfAbsent(key, candidate);
+        if (existing == null) {
+            PENDING_APPLY_QUEUE.add(candidate);
+        } else if (existing.sectionMask < 0 && sectionMask >= 0) {
+            existing.sectionMask = sectionMask;
+        }
+        scheduleNextPendingApply();
+    }
+
+    /**
+     * One chunk is applied per scheduled client-thread task. rebuildHeightmaps
+     * scans the entire configured Y range for each restored chunk; applying all
+     * ready chunks synchronously from handleLogin TAIL can stall the join screen.
+     */
+    private static void scheduleNextPendingApply() {
+        if (PENDING_APPLY_QUEUE.isEmpty()
+            || !PENDING_APPLY_SCHEDULED.compareAndSet(false, true)) {
+            return;
+        }
+
+        try {
+            PENDING_APPLY_SCHEDULER.schedule(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        final Minecraft minecraft = Minecraft.getInstance();
+                        minecraft.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                processNextPendingApply(minecraft);
+                            }
+                        });
+                    } catch (Throwable throwable) {
+                        PENDING_APPLY_SCHEDULED.set(false);
+                        LOGGER.error("[VIA BRIDGE] could not schedule deferred chunk apply", throwable);
+                        scheduleNextPendingApply();
+                    }
+                }
+            }, 25L, TimeUnit.MILLISECONDS);
+        } catch (Throwable throwable) {
+            PENDING_APPLY_SCHEDULED.set(false);
+            LOGGER.error("[VIA BRIDGE] could not start deferred chunk scheduler", throwable);
+        }
+    }
+
+    private static void processNextPendingApply(Minecraft minecraft) {
+        try {
+            QueuedPendingApply queued = PENDING_APPLY_QUEUE.poll();
+            if (queued == null) {
+                return;
+            }
+            QUEUED_PENDING_APPLIES.remove(queued.key, queued);
+
+            long renderGeneration = RENDER_GENERATION.get();
+            if (queued.key.generation < renderGeneration) {
+                discardPendingChunk(queued.key.generation, queued.key.chunkPos);
+                return;
+            }
+            if (queued.key.generation != renderGeneration
+                || minecraft.level == null
+                || minecraft.level.getChunkSource() == null) {
+                return;
+            }
+
+            ChunkPos pos = new ChunkPos(queued.key.chunkPos);
+            LevelChunk chunk = minecraft.level.getChunkSource().getChunk(
+                pos.x,
+                pos.z,
+                ChunkStatus.FULL,
+                false
+            );
+            if (chunk != null) {
+                applyPendingChunkNow(chunk, queued.key.generation, queued.sectionMask);
+            }
+        } catch (Throwable throwable) {
+            LOGGER.error("[VIA BRIDGE] deferred chunk apply failed", throwable);
+        } finally {
+            PENDING_APPLY_SCHEDULED.set(false);
+            scheduleNextPendingApply();
         }
     }
 
@@ -447,23 +571,27 @@ public final class ViaForgeBridge {
         }
         LevelChunk chunk = minecraft.level.getChunkSource().getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
         if (chunk != null) {
-            applyPendingChunk(chunk, generation);
+            enqueuePendingApply(
+                new PendingChunkKey(generation, ChunkPos.asLong(chunkX, chunkZ)),
+                -1
+            );
         }
     }
 
     public static void applyPendingChunk(LevelChunk chunk) {
-        applyPendingChunk(chunk, RENDER_GENERATION.get(), -1);
+        if (chunk != null) {
+            enqueuePendingApply(
+                new PendingChunkKey(RENDER_GENERATION.get(), chunk.getPos().toLong()),
+                -1
+            );
+        }
     }
 
     public static void applyPendingChunk(LevelChunk chunk, int sectionMask) {
-        applyPendingChunk(chunk, NETTY_GENERATION.get(), sectionMask);
+        queuePendingChunkApply(chunk, sectionMask);
     }
 
-    private static void applyPendingChunk(LevelChunk chunk, long generation) {
-        applyPendingChunk(chunk, generation, -1);
-    }
-
-    private static void applyPendingChunk(LevelChunk chunk, long generation, int sectionMask) {
+    private static void applyPendingChunkNow(LevelChunk chunk, long generation, int sectionMask) {
         if (chunk == null) {
             return;
         }
@@ -658,6 +786,16 @@ public final class ViaForgeBridge {
             if (EMBEDDIUM_FAILURE_LOGGED.compareAndSet(false, true)) {
                 LOGGER.error("[VIA BRIDGE] Embeddium section rebuild failed", throwable);
             }
+        }
+    }
+
+    private static final class QueuedPendingApply {
+        private final PendingChunkKey key;
+        private volatile int sectionMask;
+
+        private QueuedPendingApply(PendingChunkKey key, int sectionMask) {
+            this.key = key;
+            this.sectionMask = sectionMask;
         }
     }
 

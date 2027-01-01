@@ -7,6 +7,7 @@ import org.apache.logging.log4j.Logger;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -29,7 +30,7 @@ public abstract class NetworkFiltersMixin {
         remap = false,
         require = 1
     )
-    private static void offlimits$traceNetworkFiltersHead(CallbackInfo ci) {
+    private static void offlimits$traceNetworkFiltersHead(@Coerce Object manager, CallbackInfo ci) {
         OFFLIMITS_LOGGER.info("[JOIN TRACE] NetworkFilters.injectIfNecessary HEAD");
     }
 
