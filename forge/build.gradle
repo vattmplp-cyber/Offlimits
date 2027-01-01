@@ -295,6 +295,21 @@ tasks.register("inspectJoinBytecode") {
             methods: ["handleLogin"]
         ],
         [
+            name: "net.minecraft.client.player.LocalPlayer",
+            methods: ["tick", "aiStep", "sendPosition"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.client.player.Input",
+            methods: ["tick"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.client.player.KeyboardInput",
+            methods: ["tick"],
+            required: false
+        ],
+        [
             name: "net.minecraftforge.network.NetworkFilters",
             methods: ['injectIfNecessary', 'lambda$injectIfNecessary$1']
         ],
