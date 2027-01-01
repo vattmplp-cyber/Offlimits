@@ -29,7 +29,7 @@ public abstract class LivingEntityMixin {
      */
     @ModifyConstant(
         method = "randomTeleport",
-        constant = @Constant(intValue = 0, ordinal = 0),
+        constant = @Constant(intValue = 0, ordinal = 2),
         require = 0
     )
     private int offlimits$minimumTeleportGroundY(int original) {
