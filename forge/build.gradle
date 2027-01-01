@@ -223,7 +223,7 @@ tasks.register("inspectJoinBytecode") {
             ],
             [
                 name: "net.minecraftforge.network.NetworkFilters",
-                methods: ["injectIfNecessary", "lambda$injectIfNecessary$1"]
+                methods: ['injectIfNecessary', 'lambda$injectIfNecessary$1']
             ],
             [
                 name: "net.minecraftforge.fml.network.NetworkHooks",
