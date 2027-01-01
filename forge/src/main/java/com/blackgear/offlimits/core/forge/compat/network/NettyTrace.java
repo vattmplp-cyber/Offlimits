@@ -2,17 +2,14 @@ package com.blackgear.offlimits.core.forge.compat.network;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.util.AttributeKey;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.network.protocol.Packet;
@@ -88,7 +85,7 @@ public final class NettyTrace {
 
         String reason = throwable == null ? "unknown" : throwable.getClass().getName() + ": " + throwable.getMessage();
         LOGGER.error("[NETTY TRACE] connection exception={}", reason);
-        dump(connection, "exception");
+        dump(channel == null ? connection : channel, "exception");
     }
 
     private static void record(
@@ -109,7 +106,7 @@ public final class NettyTrace {
         boolean trigger = isTransitionPacket(packetName);
 
         synchronized (STATES) {
-            TraceState trace = stateFor(connection);
+            TraceState trace = stateFor(channel == null ? connection : channel);
             trace.add(event);
             if (trigger) {
                 LOGGER.info("[NETTY TRACE] transition packet observed; recent packet history follows");
