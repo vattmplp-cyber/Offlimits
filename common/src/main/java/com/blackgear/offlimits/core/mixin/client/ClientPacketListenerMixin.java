@@ -3,6 +3,7 @@ package com.blackgear.offlimits.core.mixin.client;
 import com.blackgear.offlimits.Offlimits;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,8 +17,8 @@ public class ClientPacketListenerMixin {
         at = @At("TAIL")
     )
     private void offlimits$logInitialWorld(ClientboundLoginPacket packet, CallbackInfo ci) {
+        Offlimits.LOGGER.info("[JOIN TRACE] ClientPacketListener.handleLogin TAIL reached");
         Offlimits.LOGGER.info("[WORLD SWITCH] type=join dimension={}", packet.getDimension());
-        HeightCollisionTrace.inspect("join");
     }
 
     @Inject(
@@ -26,6 +27,14 @@ public class ClientPacketListenerMixin {
     )
     private void offlimits$logRespawnWorld(ClientboundRespawnPacket packet, CallbackInfo ci) {
         Offlimits.LOGGER.info("[WORLD SWITCH] type=respawn dimension={}", packet.getDimension());
-        HeightCollisionTrace.inspect("respawn");
+    }
+
+    @Inject(
+        method = "handleMovePlayer(Lnet/minecraft/network/protocol/game/ClientboundPlayerPositionPacket;)V",
+        at = @At("HEAD"),
+        require = 1
+    )
+    private void offlimits$traceInitialPosition(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+        Offlimits.LOGGER.info("[JOIN TRACE] ClientPacketListener.handleMovePlayer HEAD");
     }
 }

@@ -1,7 +1,6 @@
 package com.blackgear.offlimits.core.forge.mixin.via;
 
 import com.blackgear.offlimits.core.forge.compat.via.ViaForgeBridge;
-import com.blackgear.offlimits.core.mixin.client.HeightCollisionTrace;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -40,12 +39,10 @@ public abstract class ViaBridgeClientPacketListenerMixin {
     @Inject(method = "handleLogin(Lnet/minecraft/network/protocol/game/ClientboundLoginPacket;)V", at = @At("TAIL"))
     private void offlimits$flushAfterJoin(ClientboundLoginPacket packet, CallbackInfo ci) {
         ViaForgeBridge.flushReadyPendingChunks();
-        HeightCollisionTrace.inspect("join");
     }
 
     @Inject(method = "handleRespawn(Lnet/minecraft/network/protocol/game/ClientboundRespawnPacket;)V", at = @At("TAIL"))
     private void offlimits$flushAfterRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
         ViaForgeBridge.flushReadyPendingChunks();
-        HeightCollisionTrace.inspect("respawn");
     }
 }
