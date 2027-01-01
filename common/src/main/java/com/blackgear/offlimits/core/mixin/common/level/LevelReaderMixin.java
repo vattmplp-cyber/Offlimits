@@ -36,31 +36,5 @@ public interface LevelReaderMixin {
         return false;
     }
 
-    /**
-     * The vanilla area-loaded guard is still hard-coded to the old 0..256
-     * interval. Entity block-collision callbacks use this path before they
-     * enumerate the blocks intersecting an entity's bounding box.
-     */
-    @Overwrite @Deprecated
-    default boolean isAreaLoaded(int fromX, int fromY, int fromZ, int toX, int toY, int toZ) {
-        if (toY >= Offlimits.INSTANCE.getMinBuildHeight()
-            && fromY < Offlimits.INSTANCE.getMaxBuildHeight()) {
-            fromX >>= 4;
-            fromZ >>= 4;
-            toX >>= 4;
-            toZ >>= 4;
 
-            for (int x = fromX; x <= toX; ++x) {
-                for (int z = fromZ; z <= toZ; ++z) {
-                    if (!hasChunk(x, z)) {
-                        return false;
-                    }
-                }
-            }
-
-            return true;
-        }
-
-        return false;
-    }
 }
