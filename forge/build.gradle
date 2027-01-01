@@ -193,3 +193,81 @@ publishing {
         // Add repositories to publish to here.
     }
 }
+
+
+/**
+ * Dump the mapped 1.16.5 bytecode involved in initial login and collision
+ * iteration. This runs javap against Loom's resolved compile classpath, so it
+ * inspects the actual game/Forge classes used by this build rather than a
+ * source approximation.
+ */
+tasks.register("inspectJoinBytecode") {
+    group = "verification"
+    description = "Inspect 1.16.5 collision, entity spawn, login, and Forge registry-sync bytecode"
+
+    doLast {
+        def javap = new File(System.getProperty("java.home"), "bin/javap").absolutePath
+        def resolvedClasspath = sourceSets.main.compileClasspath.asPath
+        def targets = [
+            [
+                name: "net.minecraft.world.level.CollisionSpliterator",
+                methods: ["CollisionSpliterator(", "collisionCheck"]
+            ],
+            [
+                name: "net.minecraft.world.entity.Entity",
+                methods: ["resetPos"]
+            ],
+            [
+                name: "net.minecraft.client.multiplayer.ClientPacketListener",
+                methods: ["handleLogin", "handleMovePlayer"]
+            ],
+            [
+                name: "net.minecraftforge.network.NetworkFilters",
+                methods: ["injectIfNecessary", "lambda$injectIfNecessary$1"]
+            ],
+            [
+                name: "net.minecraftforge.fml.network.NetworkHooks",
+                methods: ["sendMCRegistryPackets"]
+            ]
+        ]
+
+        targets.each { target ->
+            def process = new ProcessBuilder(
+                javap,
+                "-classpath", resolvedClasspath,
+                "-p", "-c", "-constants",
+                target.name
+            ).redirectErrorStream(true).start()
+
+            def output = process.inputStream.getText("UTF-8")
+            int exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw new GradleException(
+                    "javap failed for ${target.name} (exit ${exitCode}):\n${output}"
+                )
+            }
+
+            def selected = []
+            def capturing = false
+            output.readLines().each { line ->
+                def trimmed = line.trim()
+                def isMethodHeader = trimmed.contains("(") && trimmed.endsWith(";")
+                if (isMethodHeader) {
+                    capturing = target.methods.any { methodName -> trimmed.contains(methodName) }
+                }
+                if (capturing) {
+                    selected.add(line)
+                }
+            }
+
+            if (selected.isEmpty()) {
+                throw new GradleException(
+                    "No requested methods found for ${target.name}; javap output was:\n${output}"
+                )
+            }
+
+            println "[JOIN BYTECODE] ===== ${target.name} ====="
+            selected.each { println "[JOIN BYTECODE] ${it}" }
+        }
+    }
+}

@@ -39,6 +39,9 @@ jobs:
       - name: Inspect ViaForge 4.4.0 + 3 for Forge 1.16.5
         run: gradle --no-daemon :forge:inspectViaForgeArtifact
 
+      - name: Inspect mapped 1.16.5 join and collision bytecode
+        run: gradle --no-daemon :forge:inspectJoinBytecode
+
       - name: Upload inspected ViaForge dependency
         uses: actions/upload-artifact@v4
         with:
