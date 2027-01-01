@@ -80,10 +80,7 @@ public final class HeightCollisionTrace {
         boolean insideBuildHeight = pos.getY() >= Offlimits.INSTANCE.getMinBuildHeight()
             && pos.getY() < Offlimits.INSTANCE.getMaxBuildHeight();
         boolean loaded = level.hasChunkAt(pos);
-        boolean areaLoaded = level.isAreaLoaded(
-            pos.getX(), pos.getY(), pos.getZ(),
-            pos.getX(), pos.getY(), pos.getZ()
-        );
+        boolean areaLoaded = level.isAreaLoaded(pos, 0);
 
         Offlimits.LOGGER.info(
             "[HEIGHT TRACE] phase={} probe={} pos={} state={} air={} insideBuildHeight={} hasChunkAt={} isAreaLoaded={} shapeEmpty={} shape={}",
