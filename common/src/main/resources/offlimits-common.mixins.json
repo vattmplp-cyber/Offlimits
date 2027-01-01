@@ -12,6 +12,7 @@
     "common.level.BiomeDefaultFeaturesMixin",
     "common.level.BiomeMixin",
     "common.level.BlockGetterMixin",
+    "common.level.CollisionSpliteratorMixin",
     "common.level.HeightmapMixin",
     "common.level.LevelMixin",
     "common.level.LevelReaderMixin",

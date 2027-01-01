@@ -13,6 +13,7 @@
     "embeddium.ClonedChunkSectionMixin",
     "embeddium.WorldSliceMixin",
     "client.ClientPacketListenerTagsMixin",
+    "client.MinecraftResourceReloadMixin",
     "network.ConnectionTraceMixin"
   ],
   "injectors": {

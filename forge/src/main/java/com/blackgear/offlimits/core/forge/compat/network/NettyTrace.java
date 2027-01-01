@@ -4,7 +4,9 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
+import io.netty.channel.ChannelPromise;
 import io.netty.util.AttributeKey;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
@@ -18,15 +20,18 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Opt-in packet history for diagnosing ViaForge/proxy decoder failures.
- * Enable with -Dofflimits.nettyTrace=true. Normal gameplay is silent.
+ * Small, always-recording packet ring for diagnosing proxy/ViaForge disconnects.
+ * Packet history is kept silently; it is printed only for join, respawn,
+ * disconnect, or a pipeline exception. Set -Dofflimits.nettyTrace.disabled=true
+ * to disable the trace completely.
  */
 public final class NettyTrace {
     private static final Logger LOGGER = LogManager.getLogger("offlimits");
-    private static final boolean ENABLED = Boolean.getBoolean("offlimits.nettyTrace");
-    private static final String RAW_HANDLER_NAME = "offlimits_netty_trace_raw";
-    private static final AttributeKey<Object> PROTOCOL_KEY =
-        AttributeKey.valueOf("protocol");
+    private static final boolean ENABLED = !Boolean.getBoolean("offlimits.nettyTrace.disabled");
+    private static final int HISTORY_LIMIT = 25;
+    private static final String RAW_IN_HANDLER_NAME = "offlimits_netty_trace_raw_in";
+    private static final String RAW_OUT_HANDLER_NAME = "offlimits_netty_trace_raw_out";
+    private static final AttributeKey<Object> PROTOCOL_KEY = AttributeKey.valueOf("protocol");
     private static final Map<Object, TraceState> STATES =
         Collections.synchronizedMap(new WeakHashMap<Object, TraceState>());
 
@@ -43,39 +48,36 @@ public final class NettyTrace {
         }
 
         ChannelPipeline pipeline = channel.pipeline();
-        if (pipeline.get(RAW_HANDLER_NAME) != null) {
-            return;
-        }
-
-        // Prefer the boundary before ViaForge translates an inbound packet.
-        // Fall back to vanilla's decoder when ViaForge is not installed.
-        String target = null;
-        for (String name : pipeline.names()) {
-            Object handler = pipeline.get(name);
-            if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
-                target = name;
-                break;
+        if (pipeline.get(RAW_IN_HANDLER_NAME) == null) {
+            String inboundTarget = null;
+            for (String name : pipeline.names()) {
+                Object handler = pipeline.get(name);
+                if (handler != null && handler.getClass().getName().contains("ViaDecodeHandler")) {
+                    inboundTarget = name;
+                    break;
+                }
+            }
+            if (inboundTarget == null && pipeline.context("decoder") != null) {
+                inboundTarget = "decoder";
+            }
+            if (inboundTarget != null) {
+                pipeline.addBefore(inboundTarget, RAW_IN_HANDLER_NAME, new RawInboundObserver());
             }
         }
-        if (target == null && pipeline.context("decoder") != null) {
-            target = "decoder";
-        }
 
-        if (target == null) {
-            LOGGER.warn("[NETTY TRACE] cannot install raw packet observer; decoder handler not found pipeline={}", pipeline.names());
-            return;
+        if (pipeline.get(RAW_OUT_HANDLER_NAME) == null && pipeline.context("encoder") != null) {
+            // Outbound events travel tail-to-head. Placing this before the
+            // packet encoder observes the encoded ByteBuf before framing.
+            pipeline.addBefore("encoder", RAW_OUT_HANDLER_NAME, new RawOutboundObserver());
         }
-
-        pipeline.addBefore(target, RAW_HANDLER_NAME, new RawPacketObserver());
-        LOGGER.info("[NETTY TRACE] raw packet observer installed before={} pipeline={}", target, pipeline.names());
     }
 
     public static void inbound(Object connection, Channel channel, Packet<?> packet) {
-        record(connection, channel, "IN", packet, PacketFlow.CLIENTBOUND);
+        record(connection, channel, "S2C", packet, PacketFlow.CLIENTBOUND);
     }
 
     public static void outbound(Object connection, Channel channel, Packet<?> packet) {
-        record(connection, channel, "OUT", packet, PacketFlow.SERVERBOUND);
+        record(connection, channel, "C2S", packet, PacketFlow.SERVERBOUND);
     }
 
     public static void exception(Object connection, Channel channel, Throwable throwable) {
@@ -83,8 +85,14 @@ public final class NettyTrace {
             return;
         }
 
-        String reason = throwable == null ? "unknown" : throwable.getClass().getName() + ": " + throwable.getMessage();
-        LOGGER.error("[NETTY TRACE] connection exception={}", reason);
+        boolean quietDecoder = containsQuietDecoderException(throwable);
+        String reason = throwable == null
+            ? "unknown"
+            : throwable.getClass().getName() + ": " + throwable.getMessage();
+
+        // Passing the throwable itself is intentional: Log4j writes the complete
+        // exception chain and stack trace, unlike logging only its message.
+        LOGGER.error("[NETTY TRACE] pipeline exception quietDecoder={} reason={}", quietDecoder, reason, throwable);
         dump(channel == null ? connection : channel, "exception");
     }
 
@@ -99,44 +107,36 @@ public final class NettyTrace {
             return;
         }
 
-        String packetName = packet.getClass().getSimpleName();
-        String state = protocolState(channel);
-        String packetId = packetId(channel, packetFlow, packet);
-        String event = direction + " state=" + state + " id=" + packetId + " packet=" + packetName;
-        boolean trigger = isTransitionPacket(packetName);
+        String packetName = packet.getClass().getName();
+        String event = direction
+            + " state=" + protocolState(channel)
+            + " id=" + packetId(channel, packetFlow, packet)
+            + " packet=" + packetName
+            + " bytes=?";
 
         synchronized (STATES) {
             TraceState trace = stateFor(channel == null ? connection : channel);
-            trace.addPacket(event);
-            if (trigger) {
-                LOGGER.info("[NETTY TRACE] transition packet observed; recent packet history follows");
-                dumpLocked(trace, "transition " + packetName);
-                trace.packetsAfterTrigger = 15;
-                trace.rawAfterTrigger = 15;
-            } else if (trace.packetsAfterTrigger > 0) {
-                LOGGER.info("[NETTY TRACE] {}", event);
-                trace.packetsAfterTrigger--;
+            trace.add(event);
+            if ("S2C".equals(direction) && isTransitionPacket(packet.getClass().getSimpleName())) {
+                dumpLocked(trace, "transition " + packet.getClass().getSimpleName());
             }
         }
     }
 
-    private static void recordRaw(Channel channel, ByteBuf buffer) {
+    private static void recordRaw(Channel channel, String direction, ByteBuf buffer) {
         if (!ENABLED || buffer == null || !buffer.isReadable()) {
             return;
         }
 
+        int bytes = buffer.readableBytes();
         int id = readVarInt(buffer);
-        String event = "RAW-IN state=" + protocolState(channel)
-            + " id=" + (id < 0 ? "?" : String.format("0x%02X", id))
-            + " bytes=" + buffer.readableBytes();
+        String event = direction
+            + " state=" + protocolState(channel)
+            + " packet=raw#" + (id < 0 ? "?" : String.format("0x%02X", id))
+            + " bytes=" + bytes;
 
         synchronized (STATES) {
-            TraceState trace = stateFor(channel);
-            trace.addRaw(event);
-            if (trace.rawAfterTrigger > 0) {
-                LOGGER.info("[NETTY TRACE] {}", event);
-                trace.rawAfterTrigger--;
-            }
+            stateFor(channel).add(event);
         }
     }
 
@@ -160,8 +160,20 @@ public final class NettyTrace {
         return name.contains("JoinGame")
             || name.contains("Login")
             || name.contains("Respawn")
-            || name.contains("Disconnect")
-            || name.contains("ResourcePack");
+            || name.contains("Disconnect");
+    }
+
+    private static boolean containsQuietDecoderException(Throwable throwable) {
+        Throwable current = throwable;
+        int depth = 0;
+        while (current != null && depth++ < 16) {
+            if (current.getClass().getSimpleName().contains("QuietDecoderException")
+                || String.valueOf(current.getMessage()).contains("QuietDecoderException")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static String protocolState(Channel channel) {
@@ -197,7 +209,7 @@ public final class NettyTrace {
                 }
             }
         } catch (Throwable ignored) {
-            // A ViaForge protocol wrapper may not expose the vanilla registry API.
+            // ViaForge may expose a protocol wrapper without the vanilla registry API.
         }
         return "?";
     }
@@ -211,12 +223,12 @@ public final class NettyTrace {
         return state;
     }
 
-    private static void dump(Object connection, String reason) {
-        if (!ENABLED) {
+    private static void dump(Object key, String reason) {
+        if (!ENABLED || key == null) {
             return;
         }
         synchronized (STATES) {
-            TraceState trace = STATES.get(connection);
+            TraceState trace = STATES.get(key);
             if (trace != null) {
                 dumpLocked(trace, reason);
             }
@@ -224,44 +236,40 @@ public final class NettyTrace {
     }
 
     private static void dumpLocked(TraceState trace, String reason) {
-        LOGGER.info("[NETTY TRACE] {}: last {} decoded packet events", reason, trace.packets.size());
-        for (String event : trace.packets) {
-            LOGGER.info("[NETTY TRACE] packet {}", event);
-        }
-        LOGGER.info("[NETTY TRACE] {}: last {} raw inbound frame IDs", reason, trace.rawFrames.size());
-        for (String event : trace.rawFrames) {
-            LOGGER.info("[NETTY TRACE] raw {}", event);
+        LOGGER.info("[NETTY TRACE] {}: last {} inbound/outbound events", reason, trace.events.size());
+        for (String event : trace.events) {
+            LOGGER.info("[NETTY TRACE] {}", event);
         }
     }
 
     private static final class TraceState {
-        private final Deque<String> packets = new ArrayDeque<String>(15);
-        private final Deque<String> rawFrames = new ArrayDeque<String>(15);
-        private int packetsAfterTrigger;
-        private int rawAfterTrigger;
+        private final Deque<String> events = new ArrayDeque<String>(HISTORY_LIMIT);
 
-        private void addPacket(String event) {
-            while (this.packets.size() >= 15) {
-                this.packets.removeFirst();
+        private void add(String event) {
+            while (this.events.size() >= HISTORY_LIMIT) {
+                this.events.removeFirst();
             }
-            this.packets.addLast(event);
-        }
-
-        private void addRaw(String event) {
-            while (this.rawFrames.size() >= 15) {
-                this.rawFrames.removeFirst();
-            }
-            this.rawFrames.addLast(event);
+            this.events.addLast(event);
         }
     }
 
-    private static final class RawPacketObserver extends ChannelInboundHandlerAdapter {
+    private static final class RawInboundObserver extends ChannelInboundHandlerAdapter {
         @Override
         public void channelRead(ChannelHandlerContext context, Object message) throws Exception {
             if (message instanceof ByteBuf) {
-                recordRaw(context.channel(), (ByteBuf) message);
+                recordRaw(context.channel(), "S2C", (ByteBuf) message);
             }
             context.fireChannelRead(message);
+        }
+    }
+
+    private static final class RawOutboundObserver extends ChannelOutboundHandlerAdapter {
+        @Override
+        public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) throws Exception {
+            if (message instanceof ByteBuf) {
+                recordRaw(context.channel(), "C2S", (ByteBuf) message);
+            }
+            context.write(message, promise);
         }
     }
 }

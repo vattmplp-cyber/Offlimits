@@ -11,8 +11,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Forge 1.16.5 may call injectIfNecessary more than once for the same channel
- * during proxy backend switches. Make each named filter insertion idempotent
- * without skipping other filters which may not yet have been installed.
+ * during proxy backend switches. Make each named filter insertion idempotent.
  */
 @Pseudo
 @Mixin(targets = "net.minecraftforge.network.NetworkFilters", remap = false)
@@ -20,7 +19,7 @@ public abstract class NetworkFiltersMixin {
     private static final Logger OFFLIMITS_LOGGER = LogManager.getLogger("offlimits");
 
     @Redirect(
-        method = "lambda$injectIfNecessary$0",
+        method = "lambda$injectIfNecessary$1",
         at = @At(
             value = "INVOKE",
             target = "Lio/netty/channel/ChannelPipeline;addBefore(Ljava/lang/String;Ljava/lang/String;Lio/netty/channel/ChannelHandler;)Lio/netty/channel/ChannelPipeline;"
