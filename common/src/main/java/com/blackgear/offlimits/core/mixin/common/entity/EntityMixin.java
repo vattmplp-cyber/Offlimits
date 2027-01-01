@@ -18,7 +18,7 @@ public abstract class EntityMixin {
     }
 
     @ModifyConstant(
-        method = {"preparePlayerToSpawn", "prepareForSpawn"},
+        method = "resetPos()V",
         constant = @Constant(doubleValue = 256.0D),
         require = 0
     )
