@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Connection.class)
 public abstract class ConnectionTraceMixin {
-    @Shadow @Final @Nullable private Channel channel;
+    @Shadow @Nullable private Channel channel;
 
     @Inject(
         method = "channelActive(Lio/netty/channel/ChannelHandlerContext;)V",
