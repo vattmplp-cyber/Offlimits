@@ -27,24 +27,6 @@ public interface LevelReaderMixin {
     }
 
     /**
-     * Route the Forge radius overload through the patched Y-aware chunk check.
-     *
-     * @author Offlimits
-     * @reason Ensure the radius overload uses Offlimits' dynamic build limits.
-     */
-    @Overwrite
-    default boolean isAreaLoaded(BlockPos center, int range) {
-        return this.hasChunksAt(
-            center.getX() - range,
-            center.getY() - range,
-            center.getZ() - range,
-            center.getX() + range,
-            center.getY() + range,
-            center.getZ() + range
-        );
-    }
-    
-    /**
      * @author ItsBlackGear
      * @reason we cannot modify the constant in an interface.
      */
