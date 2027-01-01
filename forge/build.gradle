@@ -242,7 +242,67 @@ tasks.register("inspectJoinBytecode") {
         ],
         [
             name: "net.minecraft.client.multiplayer.ClientPacketListener",
-            methods: ["handleLogin", "lambda$handleLogin$", "handleMovePlayer"]
+            methods: ['handleLogin', 'lambda$handleLogin
+        ],
+        [
+            name: "net.minecraftforge.network.NetworkFilters",
+            methods: ['injectIfNecessary', 'lambda$injectIfNecessary$1']
+        ],
+        [
+            name: "net.minecraftforge.fml.network.NetworkHooks",
+            methods: ["sendMCRegistryPackets"]
+        ]
+    ]
+
+        targets.each { target ->
+            def process = new ProcessBuilder(
+                javap,
+                "-classpath", resolvedClasspath,
+                "-p", "-c", "-constants",
+                target.name
+            ).redirectErrorStream(true).start()
+
+            def output = process.inputStream.getText("UTF-8")
+            int exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw new GradleException(
+                    "javap failed for ${target.name} (exit ${exitCode}):\n${output}"
+                )
+            }
+
+            def selected = []
+            def capturing = false
+            output.readLines().each { line ->
+                def trimmed = line.trim()
+                // javap instruction lines can contain descriptors ending in ';'.
+                // Do not mistake an opcode offset (e.g. invokedynamic) for a
+                // new method declaration.
+                def isInstruction = trimmed ==~ /^[0-9]+:.*/
+                def isMethodHeader = !isInstruction && trimmed.contains("(") && trimmed.endsWith(";")
+                if (isMethodHeader) {
+                    capturing = target.methods.any { methodName -> trimmed.contains(methodName) }
+                }
+                if (capturing) {
+                    selected.add(line)
+                }
+            }
+
+            if (selected.isEmpty()) {
+                if (target.required == false) {
+                    println "[JOIN BYTECODE] optional class/methods unavailable: ${target.name}"
+                    return
+                }
+                throw new GradleException(
+                    "No requested methods found for ${target.name}; javap output was:\n${output}"
+                )
+            }
+
+            println "[JOIN BYTECODE] ===== ${target.name} ====="
+            selected.each { println "[JOIN BYTECODE] ${it}" }
+        }
+    }
+}
+, 'handleMovePlayer']
         ],
         [
             name: "net.minecraftforge.network.NetworkFilters",
