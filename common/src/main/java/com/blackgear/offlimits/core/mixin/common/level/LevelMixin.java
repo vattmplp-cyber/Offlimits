@@ -20,6 +20,21 @@ public class LevelMixin {
     }
 
     @Inject(
+        method = "isOutsideBuildHeight(Lnet/minecraft/core/BlockPos;)Z",
+        at = @At("HEAD"),
+        cancellable = true,
+        require = 0
+    )
+    private static void offlimits$isOutsideBuildHeightPos(
+        net.minecraft.core.BlockPos pos,
+        CallbackInfoReturnable<Boolean> cir
+    ) {
+        int y = pos.getY();
+        cir.setReturnValue(y < Offlimits.INSTANCE.getMinBuildHeight()
+            || y >= Offlimits.INSTANCE.getMaxBuildHeight());
+    }
+
+    @Inject(
         method = "isOutsideSpawnableHeight(I)Z",
         at = @At("HEAD"),
         cancellable = true,
