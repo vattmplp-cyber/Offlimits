@@ -25,6 +25,6 @@ public abstract class ViaBridgeLevelChunkMixin {
         int sectionMask,
         CallbackInfo ci
     ) {
-        ViaForgeBridge.applyPendingChunk((LevelChunk) (Object) this);
+        ViaForgeBridge.applyPendingChunk((LevelChunk) (Object) this, sectionMask);
     }
 }
