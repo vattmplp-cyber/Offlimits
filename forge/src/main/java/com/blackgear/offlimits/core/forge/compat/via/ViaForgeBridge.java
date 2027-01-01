@@ -12,6 +12,15 @@ import com.viaversion.viaversion.api.minecraft.chunks.DataPalette;
 import com.viaversion.viaversion.api.minecraft.chunks.PaletteType;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
+import com.viaversion.viaversion.api.protocol.packet.State;
+import com.viaversion.viaversion.protocols.v1_21to1_21_2.packet.ServerboundPackets1_21_2;
+import com.viaversion.viabackwards.protocol.v1_21_2to1_21.Protocol1_21_2To1_21;
+import com.viaversion.viaforge.common.ViaForgeCommon;
+import com.blackgear.offlimits.core.forge.mixin.via.ViaBridgeClientPacketListenerAccessor;
+import com.blackgear.offlimits.core.forge.mixin.via.ViaBridgeConnectionAccessor;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.Connection;
+import io.netty.channel.Channel;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,6 +38,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
@@ -76,6 +86,113 @@ public final class ViaForgeBridge {
     private static final Map<Object, Long> TRANSITION_GENERATIONS =
         new IdentityHashMap<Object, Long>();
     private static boolean loggedFirstNegativeApply;
+
+    private static final int PROTOCOL_1_21_2 = 768;
+    private static final Map<UserConnection, Integer> LAST_PLAYER_INPUT =
+        Collections.synchronizedMap(new WeakHashMap<UserConnection, Integer>());
+    private static final Map<UserConnection, Boolean> HORIZONTAL_COLLISION =
+        Collections.synchronizedMap(new WeakHashMap<UserConnection, Boolean>());
+    private static final AtomicBoolean MOVEMENT_FAILURE_LOGGED = new AtomicBoolean();
+
+    /**
+     * Resolve ViaForge's per-connection UserConnection from its documented channel attribute.
+     * This method is only called by the optional, version-gated movement mixins.
+     */
+    public static UserConnection currentViaUserConnection() {
+        try {
+            ClientPacketListener listener = Minecraft.getInstance().getConnection();
+            if (listener == null) {
+                return null;
+            }
+            Connection connection = ((ViaBridgeClientPacketListenerAccessor) listener).offlimits$getConnection();
+            if (connection == null) {
+                return null;
+            }
+            Channel channel = ((ViaBridgeConnectionAccessor) connection).offlimits$getChannel();
+            return channel == null ? null : channel.attr(ViaForgeCommon.VF_VIA_USER).get();
+        } catch (Throwable throwable) {
+            logMovementFailure("could not resolve ViaForge connection", throwable);
+            return null;
+        }
+    }
+
+    /**
+     * ViaForge runs this old-client bridge only for target protocols 1.21.2+.
+     * Protocol 768 is the first version carrying PLAYER_INPUT and CLIENT_TICK_END.
+     */
+    public static boolean isModernTarget(UserConnection user) {
+        if (user == null || !user.isActive()) {
+            return false;
+        }
+        try {
+            if (user.getProtocolInfo() == null) {
+                return false;
+            }
+            return user.getProtocolInfo().getClientState() == State.PLAY
+                && user.getProtocolInfo().getServerState() == State.PLAY
+                && user.getProtocolInfo().getServerProtocolVersion() >= PROTOCOL_1_21_2;
+        } catch (Throwable throwable) {
+            logMovementFailure("could not read ViaForge target protocol", throwable);
+            return false;
+        }
+    }
+
+    /**
+     * Called at LocalPlayer.sendPosition HEAD, after Input has been updated and before
+     * the movement packet is queued. Bits match the 1.21.2 PLAYER_INPUT layout.
+     */
+    public static void capturePlayerInput(int flags, boolean horizontalCollision) {
+        UserConnection user = currentViaUserConnection();
+        if (!isModernTarget(user)) {
+            return;
+        }
+
+        HORIZONTAL_COLLISION.put(user, Boolean.valueOf(horizontalCollision));
+        synchronized (LAST_PLAYER_INPUT) {
+            Integer previous = LAST_PLAYER_INPUT.get(user);
+            if (previous != null && previous.intValue() == flags) {
+                return;
+            }
+            LAST_PLAYER_INPUT.put(user, Integer.valueOf(flags));
+        }
+
+        try {
+            PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.PLAYER_INPUT, user);
+            packet.write(Types.BYTE, Byte.valueOf((byte) flags));
+            packet.sendToServer(Protocol1_21_2To1_21.class);
+        } catch (Throwable throwable) {
+            LAST_PLAYER_INPUT.remove(user);
+            logMovementFailure("could not send PLAYER_INPUT", throwable);
+        }
+    }
+
+    public static boolean horizontalCollision(UserConnection user) {
+        Boolean value = user == null ? null : HORIZONTAL_COLLISION.get(user);
+        return value != null && value.booleanValue();
+    }
+
+    /**
+     * Replace ViaBackwards 5.8's independent 50 ms timer with one packet at the
+     * actual end of Minecraft.tick(), after movement and action packets.
+     */
+    public static void sendClientTickEnd() {
+        UserConnection user = currentViaUserConnection();
+        if (!isModernTarget(user)) {
+            return;
+        }
+        try {
+            PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.CLIENT_TICK_END, user);
+            packet.sendToServer(Protocol1_21_2To1_21.class);
+        } catch (Throwable throwable) {
+            logMovementFailure("could not send CLIENT_TICK_END", throwable);
+        }
+    }
+
+    private static void logMovementFailure(String message, Throwable throwable) {
+        if (MOVEMENT_FAILURE_LOGGED.compareAndSet(false, true)) {
+            LOGGER.error("[VIA MOVEMENT] " + message, throwable);
+        }
+    }
 
     private ViaForgeBridge() {
     }

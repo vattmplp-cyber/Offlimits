@@ -300,6 +300,16 @@ tasks.register("inspectJoinBytecode") {
             required: false
         ],
         [
+            name: "net.minecraft.client.Minecraft",
+            methods: ["tick"],
+            required: false
+        ],
+        [
+            name: "net.minecraft.network.Connection",
+            methods: ["send"],
+            required: false
+        ],
+        [
             name: "net.minecraft.client.player.Input",
             methods: ["tick"],
             required: false

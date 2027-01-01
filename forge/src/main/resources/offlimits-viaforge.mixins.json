@@ -11,7 +11,15 @@
     "ViaSectionBlockUpdateMixin",
     "ViaBlockUpdateMixin",
     "ViaBridgeClientPacketListenerMixin",
-    "ViaBridgeLevelChunkMixin"
+    "ViaBridgeLevelChunkMixin",
+    "ViaBridgePlayerMovementMixin",
+    "ViaBridgeMinecraftTickMixin",
+    "ViaBridgePlayerPacketsTickTaskMixin",
+    "ViaBridgeEntityPacketRewriterMixin",
+    "ViaBridgeClientPacketListenerAccessor",
+    "ViaBridgeConnectionAccessor",
+    "ViaBridgeLocalPlayerAccessor",
+    "ViaBridgeEntityAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
