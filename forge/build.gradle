@@ -242,7 +242,7 @@ tasks.register("inspectJoinBytecode") {
         ],
         [
             name: "net.minecraft.client.multiplayer.ClientPacketListener",
-            methods: ['handleLogin', 'lambda$handleLogin
+            methods: ["handleLogin"]
         ],
         [
             name: "net.minecraftforge.network.NetworkFilters",
