@@ -1,4 +1,4 @@
-package com.blackgear.offlimits.core.forge.mixin.via;
+package com.blackgear.offlimits.core.forge.compat.via;
 
 import com.blackgear.offlimits.Offlimits;
 import com.viaversion.viabackwards.protocol.v1_17to1_16_4.Protocol1_17To1_16_4;

@@ -1,4 +1,4 @@
-package com.blackgear.offlimits.core.forge.mixin.via;
+package com.blackgear.offlimits.core.forge.compat.via;
 
 import java.util.List;
 import org.apache.logging.log4j.LogManager;
