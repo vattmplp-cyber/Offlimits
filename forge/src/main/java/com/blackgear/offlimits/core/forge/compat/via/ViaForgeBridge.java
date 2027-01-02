@@ -331,10 +331,12 @@ public final class ViaForgeBridge {
             double x = player == null ? 0.0D : player.getX();
             double y = player == null ? 0.0D : player.getY();
             double z = player == null ? 0.0D : player.getZ();
-            boolean collision = CUSTOM_HORIZONTAL_COLLISION && player != null
+            boolean movementReady = isMovementBridgeReady(user);
+            boolean collision = CUSTOM_HORIZONTAL_COLLISION && movementReady && player != null
                 && ((ViaBridgeEntityAccessor) player).offlimits$isHorizontalCollision();
 
-            if (CUSTOM_HORIZONTAL_COLLISION) {
+            // Do not enqueue a stale pre-world/transition snapshot for a later PLAY movement packet.
+            if (CUSTOM_HORIZONTAL_COLLISION && movementReady) {
                 HORIZONTAL_COLLISION.put(user, Boolean.valueOf(collision));
                 ConcurrentLinkedQueue<Boolean> snapshots = collisionQueue(user, true);
                 snapshots.add(Boolean.valueOf(collision));

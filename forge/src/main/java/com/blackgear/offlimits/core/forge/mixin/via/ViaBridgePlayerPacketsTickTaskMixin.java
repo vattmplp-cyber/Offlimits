@@ -37,7 +37,7 @@ public abstract class ViaBridgePlayerPacketsTickTaskMixin {
             return;
         }
 
-        ViaForgeBridge.traceViaPlayerTickEnd(user, storage);
         packet.sendToServer(protocol);
+        ViaForgeBridge.traceViaPlayerTickEnd(user, storage);
     }
 }

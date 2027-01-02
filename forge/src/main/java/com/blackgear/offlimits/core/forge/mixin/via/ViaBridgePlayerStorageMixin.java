@@ -35,7 +35,7 @@ public abstract class ViaBridgePlayerStorageMixin {
             return;
         }
 
-        ViaForgeBridge.traceViaPlayerInput(user, packet, storage);
         packet.sendToServer(protocol);
+        ViaForgeBridge.traceViaPlayerInput(user, packet, storage);
     }
 }
