@@ -18,6 +18,7 @@
     "ViaBridgeEntityPacketRewriterMixin",
     "ViaBridgeClientPacketListenerAccessor",
     "ViaBridgeConnectionAccessor",
+    "ViaBridgeConnectionSendMixin",
     "ViaBridgeLocalPlayerAccessor",
     "ViaBridgeEntityAccessor"
   ],

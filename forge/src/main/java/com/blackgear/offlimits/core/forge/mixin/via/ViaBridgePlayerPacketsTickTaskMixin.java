@@ -22,7 +22,7 @@ public abstract class ViaBridgePlayerPacketsTickTaskMixin {
         remap = false
     )
     private void offlimits$cancelOutOfBandTick(UserConnection user, PlayerStorage storage, CallbackInfo ci) {
-        if (ViaForgeBridge.isModernTarget(user)) {
+        if (ViaForgeBridge.cancelPlayerPacketsTickTask(user)) {
             ci.cancel();
         }
     }

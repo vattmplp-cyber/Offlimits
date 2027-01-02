@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * plugin never defines a target class before Mixin has a chance to transform it.
  *
  * ViaBackwards before 5.12.0 uses a repeating platform task for PLAYER_INPUT
- * and CLIENT_TICK_END. That implementation is not synchronized with the
- * Minecraft client tick, so the movement compatibility mixins replace it.
+ * and CLIENT_TICK_END. The legacy tick-emulation mixins replace that task;
+ * collision-bit correction and packet snapshots remain enabled at all versions.
  */
 public final class ViaBridgeMixinPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LogManager.getLogger("offlimits");
@@ -88,11 +88,8 @@ public final class ViaBridgeMixinPlugin implements IMixinConfigPlugin {
         return mixinClassName.endsWith("ViaBridgePlayerMovementMixin")
             || mixinClassName.endsWith("ViaBridgeMinecraftTickMixin")
             || mixinClassName.endsWith("ViaBridgePlayerPacketsTickTaskMixin")
-            || mixinClassName.endsWith("ViaBridgeEntityPacketRewriterMixin")
             || mixinClassName.endsWith("ViaBridgeClientPacketListenerAccessor")
-            || mixinClassName.endsWith("ViaBridgeConnectionAccessor")
-            || mixinClassName.endsWith("ViaBridgeLocalPlayerAccessor")
-            || mixinClassName.endsWith("ViaBridgeEntityAccessor");
+            || mixinClassName.endsWith("ViaBridgeLocalPlayerAccessor");
     }
 
     private static boolean resourcePresent(ClassLoader classLoader, String resource) {
