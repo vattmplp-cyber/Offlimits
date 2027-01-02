@@ -3,6 +3,10 @@ package com.blackgear.offlimits.core.forge.compat.via;
 import com.blackgear.offlimits.Offlimits;
 import com.viaversion.viabackwards.protocol.v1_17to1_16_4.Protocol1_17To1_16_4;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import java.util.concurrent.atomic.AtomicLong;
+import com.viaversion.viabackwards.protocol.v1_21_2to1_21.storage.PlayerStorage;
+import com.viaversion.viaversion.exception.InformativeException;
+import com.viaversion.viaversion.api.protocol.Protocol;
 import com.viaversion.viaversion.api.data.entity.EntityTracker;
 import com.viaversion.viaversion.api.minecraft.BlockChangeRecord;
 import com.viaversion.viaversion.api.minecraft.chunks.Chunk;
@@ -94,6 +98,16 @@ public final class ViaForgeBridge {
 
     private static final int PROTOCOL_1_21_2 = 768;
     private static final int MAX_MOVE_TRACE_LINES = 20;
+    private static final long CUSTOM_TICK_END_MIN_INTERVAL_NANOS = 50_000_000L;
+
+    // SAFE defaults: keep ViaBackwards' own PLAY-guarded 50 ms task and input emulation.
+    private static final boolean CUSTOM_TICK_END =
+        Boolean.parseBoolean(System.getProperty("offlimits.viaCustomTickEnd", "false"));
+    private static final boolean CUSTOM_PLAYER_INPUT =
+        Boolean.parseBoolean(System.getProperty("offlimits.viaCustomPlayerInput", "false"));
+    private static final boolean CUSTOM_HORIZONTAL_COLLISION =
+        Boolean.parseBoolean(System.getProperty("offlimits.viaCustomHorizCol", "true"));
+
     private static final Map<UserConnection, Integer> LAST_PLAYER_INPUT =
         Collections.synchronizedMap(new WeakHashMap<UserConnection, Integer>());
     private static final Map<UserConnection, Boolean> HORIZONTAL_COLLISION =
@@ -102,12 +116,24 @@ public final class ViaForgeBridge {
         Collections.synchronizedMap(new WeakHashMap<UserConnection, ConcurrentLinkedQueue<Boolean>>());
     private static final AtomicBoolean MOVEMENT_WORLD_READY = new AtomicBoolean(false);
     private static final AtomicBoolean MOVE_TRACE_ACTIVE = new AtomicBoolean(false);
-    private static final AtomicBoolean MOVE_TRACE_TASK_CANCELLED = new AtomicBoolean(false);
     private static final AtomicInteger MOVE_TRACE_LINES = new AtomicInteger();
     private static final AtomicInteger MOVE_TRACE_TELEPORTS = new AtomicInteger();
     private static final AtomicInteger MOVE_TRACE_OUTGOING = new AtomicInteger();
     private static final AtomicInteger MOVE_TRACE_TICK_END_COUNT = new AtomicInteger();
     private static final AtomicBoolean MOVEMENT_FAILURE_LOGGED = new AtomicBoolean();
+    private static final AtomicLong LAST_CUSTOM_TICK_END_NANOS = new AtomicLong();
+
+    public static boolean customTickEndEnabled() {
+        return CUSTOM_TICK_END;
+    }
+
+    public static boolean customPlayerInputEnabled() {
+        return CUSTOM_PLAYER_INPUT;
+    }
+
+    public static boolean customHorizColEnabled() {
+        return CUSTOM_HORIZONTAL_COLLISION;
+    }
 
     public static UserConnection currentViaUserConnection() {
         try {
@@ -174,18 +200,12 @@ public final class ViaForgeBridge {
         return MOVEMENT_WORLD_READY.get() && isModernTarget(user) && hasClientEntityId(user);
     }
 
-    /**
-     * Do not cancel ViaBackwards until its own PLAY and client-entity guards pass.
-     * Before that point its original task is a no-op, including during LOGIN/CONFIGURATION.
-     */
-    public static boolean cancelPlayerPacketsTickTask(UserConnection user) {
-        if (!isModernTarget(user) || !hasClientEntityId(user)) {
-            return false;
-        }
-        if (MOVE_TRACE_TASK_CANCELLED.compareAndSet(false, true)) {
-            traceMove("PlayerPacketsTickTask cancelled (PLAY + clientEntityId ready)");
-        }
-        return true;
+    public static boolean shouldUseCustomPlayerInput(UserConnection user) {
+        return CUSTOM_PLAYER_INPUT && isMovementBridgeReady(user);
+    }
+
+    public static boolean shouldUseCustomTickEnd(UserConnection user) {
+        return CUSTOM_TICK_END && isMovementBridgeReady(user);
     }
 
     public static void onRenderWorldReady(String reason) {
@@ -203,15 +223,18 @@ public final class ViaForgeBridge {
     private static void resetMovementTraceForWorld() {
         MOVEMENT_WORLD_READY.set(false);
         MOVE_TRACE_ACTIVE.set(true);
-        MOVE_TRACE_TASK_CANCELLED.set(false);
         MOVE_TRACE_LINES.set(0);
         MOVE_TRACE_TELEPORTS.set(0);
         MOVE_TRACE_OUTGOING.set(0);
         MOVE_TRACE_TICK_END_COUNT.set(0);
         MOVEMENT_FAILURE_LOGGED.set(false);
+        LAST_CUSTOM_TICK_END_NANOS.set(0L);
         LAST_PLAYER_INPUT.clear();
         HORIZONTAL_COLLISION.clear();
         HORIZONTAL_COLLISION_PACKETS.clear();
+        traceMove("flags: tickEnd=" + CUSTOM_TICK_END
+            + " playerInput=" + CUSTOM_PLAYER_INPUT
+            + " horizCol=" + CUSTOM_HORIZONTAL_COLLISION);
     }
 
     private static void traceMove(String message) {
@@ -246,11 +269,12 @@ public final class ViaForgeBridge {
         if (MOVE_TRACE_OUTGOING.incrementAndGet() > 10) {
             return;
         }
+        String inputValue = input < 0 ? "n/a" : Integer.toString(input & 0xFF);
         traceMove("C2S " + type
             + " state=" + protocolState(user)
             + " pos=" + position(x, y, z)
             + " flags=" + (flags & 0xFF)
-            + " input=" + (input & 0xFF)
+            + " input=" + inputValue
             + " tickEndCount=" + tickEndCount);
     }
 
@@ -290,8 +314,8 @@ public final class ViaForgeBridge {
     }
 
     /**
-     * Snapshot horizontalCollision in the same order as native movement packets
-     * enter the connection. The matching snapshot is consumed by fixOnGround().
+     * Capture the collision bit immediately before the real 1.16.5 movement
+     * packet enters Connection.send(), preserving one FIFO snapshot per packet.
      */
     public static void traceClientPacket(Connection connection, Packet<?> packet) {
         if (!(packet instanceof ServerboundMovePlayerPacket)) {
@@ -299,7 +323,7 @@ public final class ViaForgeBridge {
         }
         try {
             UserConnection user = userConnection(connection);
-            if (!isMovementBridgeReady(user)) {
+            if (!isModernTarget(user)) {
                 return;
             }
 
@@ -307,13 +331,16 @@ public final class ViaForgeBridge {
             double x = player == null ? 0.0D : player.getX();
             double y = player == null ? 0.0D : player.getY();
             double z = player == null ? 0.0D : player.getZ();
-            boolean collision = player != null
+            boolean collision = CUSTOM_HORIZONTAL_COLLISION && player != null
                 && ((ViaBridgeEntityAccessor) player).offlimits$isHorizontalCollision();
-            HORIZONTAL_COLLISION.put(user, Boolean.valueOf(collision));
-            ConcurrentLinkedQueue<Boolean> snapshots = collisionQueue(user, true);
-            snapshots.add(Boolean.valueOf(collision));
-            while (snapshots.size() > 64) {
-                snapshots.poll();
+
+            if (CUSTOM_HORIZONTAL_COLLISION) {
+                HORIZONTAL_COLLISION.put(user, Boolean.valueOf(collision));
+                ConcurrentLinkedQueue<Boolean> snapshots = collisionQueue(user, true);
+                snapshots.add(Boolean.valueOf(collision));
+                while (snapshots.size() > 64) {
+                    snapshots.poll();
+                }
             }
 
             ServerboundMovePlayerPacket movement = (ServerboundMovePlayerPacket) packet;
@@ -333,48 +360,76 @@ public final class ViaForgeBridge {
                 packetType = "MOVE_PLAYER_STATUS_ONLY";
             }
             int flags = (movement.isOnGround() ? 1 : 0) | (collision ? 2 : 0);
-            traceOutgoing(user, packetType, x, y, z, flags, lastInputFlags(user), MOVE_TRACE_TICK_END_COUNT.get());
+            traceOutgoing(user, "move type=" + packetType, x, y, z, flags, lastInputFlags(user),
+                MOVE_TRACE_TICK_END_COUNT.get());
         } catch (Throwable throwable) {
             logMovementFailure("could not inspect outgoing MOVE_PLAYER packet", throwable);
         }
     }
 
+    /**
+     * Send native-key PLAYER_INPUT immediately before LocalPlayer.sendPosition()
+     * emits its movement packet. PacketWrapper.sendToServer uses ViaForge's
+     * immediate client-side ChannelPipeline write, preserving call order with
+     * Connection.send() on this same render thread.
+     */
     public static void capturePlayerInput(final int flags, boolean horizontalCollision) {
+        if (!CUSTOM_PLAYER_INPUT) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            logMovementFailure("custom PLAYER_INPUT requested off the client thread", null);
+            return;
+        }
         final UserConnection user = currentViaUserConnection();
         if (!isMovementBridgeReady(user)) {
             return;
         }
-        HORIZONTAL_COLLISION.put(user, Boolean.valueOf(horizontalCollision));
-        final LocalPlayer player = Minecraft.getInstance().player;
-        final double x = player == null ? 0.0D : player.getX();
-        final double y = player == null ? 0.0D : player.getY();
-        final double z = player == null ? 0.0D : player.getZ();
 
-        executeMovementTask(user, "could not send PLAYER_INPUT", new Runnable() {
-            @Override
-            public void run() {
-                synchronized (LAST_PLAYER_INPUT) {
-                    Integer previous = LAST_PLAYER_INPUT.get(user);
-                    if (previous != null && previous.intValue() == flags) {
-                        return;
-                    }
-                    LAST_PLAYER_INPUT.put(user, Integer.valueOf(flags));
-                }
-                try {
-                    PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.PLAYER_INPUT, user);
-                    packet.write(Types.BYTE, Byte.valueOf((byte) flags));
-                    packet.sendToServer(Protocol1_21_2To1_21.class);
-                    traceOutgoing(user, "PLAYER_INPUT", x, y, z, flags, flags, MOVE_TRACE_TICK_END_COUNT.get());
-                } catch (Throwable throwable) {
-                    LAST_PLAYER_INPUT.remove(user);
-                    logMovementFailure("could not send PLAYER_INPUT", throwable);
-                }
+        synchronized (LAST_PLAYER_INPUT) {
+            Integer previous = LAST_PLAYER_INPUT.get(user);
+            if (previous != null && previous.intValue() == flags) {
+                return;
             }
-        });
+            LAST_PLAYER_INPUT.put(user, Integer.valueOf(flags));
+        }
+
+        LocalPlayer player = minecraft.player;
+        double x = player == null ? 0.0D : player.getX();
+        double y = player == null ? 0.0D : player.getY();
+        double z = player == null ? 0.0D : player.getZ();
+        try {
+            PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.PLAYER_INPUT, user);
+            packet.write(Types.BYTE, Byte.valueOf((byte) flags));
+            packet.sendToServer(Protocol1_21_2To1_21.class);
+            traceOutgoing(user, "PLAYER_INPUT", x, y, z, flags, flags, MOVE_TRACE_TICK_END_COUNT.get());
+        } catch (Throwable throwable) {
+            LAST_PLAYER_INPUT.remove(user);
+            logMovementFailure("could not send custom PLAYER_INPUT", throwable);
+        }
+    }
+
+    public static void traceViaPlayerInput(UserConnection user, PacketWrapper packet, PlayerStorage storage) {
+        try {
+            Byte value = packet.get(Types.BYTE, 0);
+            int flags = value == null ? 0 : value.byteValue() & 0xFF;
+            LAST_PLAYER_INPUT.put(user, Integer.valueOf(flags));
+            traceOutgoing(user, "PLAYER_INPUT", storage.x(), storage.y(), storage.z(),
+                flags, flags, MOVE_TRACE_TICK_END_COUNT.get());
+        } catch (Throwable throwable) {
+            logMovementFailure("could not trace ViaBackwards PLAYER_INPUT", throwable);
+        }
+    }
+
+    public static void traceViaPlayerTickEnd(UserConnection user, PlayerStorage storage) {
+        int count = MOVE_TRACE_TICK_END_COUNT.incrementAndGet();
+        traceOutgoing(user, "CLIENT_TICK_END", storage.x(), storage.y(), storage.z(),
+            0, lastInputFlags(user), count);
     }
 
     public static boolean horizontalCollision(UserConnection user) {
-        if (user == null) {
+        if (!CUSTOM_HORIZONTAL_COLLISION || user == null) {
             return false;
         }
         ConcurrentLinkedQueue<Boolean> snapshots = collisionQueue(user, false);
@@ -388,66 +443,58 @@ public final class ViaForgeBridge {
         return value != null && value.booleanValue();
     }
 
-    private static void executeMovementTask(final UserConnection user, String failureMessage, Runnable task) {
-        if (user == null || user.getChannel() == null) {
+    /**
+     * Optional custom tick end runs from LocalPlayer.sendPosition() TAIL, after
+     * the real movement packet has already been submitted on the same thread.
+     * A monotonic 50 ms gate prevents client catch-up loops from flooding ticks.
+     */
+    public static void sendClientTickEnd() {
+        if (!CUSTOM_TICK_END) {
             return;
         }
-        final Channel channel = user.getChannel();
-        Runnable guarded = new Runnable() {
-            @Override
-            public void run() {
-                if (!isMovementBridgeReady(user)) {
-                    return;
-                }
-                try {
-                    task.run();
-                } catch (Throwable throwable) {
-                    logMovementFailure(failureMessage, throwable);
-                }
-            }
-        };
-        try {
-            if (channel.eventLoop().inEventLoop()) {
-                guarded.run();
-            } else {
-                channel.eventLoop().execute(guarded);
-            }
-        } catch (Throwable throwable) {
-            logMovementFailure(failureMessage, throwable);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            logMovementFailure("custom CLIENT_TICK_END requested off the client thread", null);
+            return;
         }
-    }
-
-    public static void sendClientTickEnd() {
         final UserConnection user = currentViaUserConnection();
         if (!isMovementBridgeReady(user)) {
             return;
         }
-        final LocalPlayer player = Minecraft.getInstance().player;
-        final double x = player == null ? 0.0D : player.getX();
-        final double y = player == null ? 0.0D : player.getY();
-        final double z = player == null ? 0.0D : player.getZ();
-        executeMovementTask(user, "could not send CLIENT_TICK_END", new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.CLIENT_TICK_END, user);
-                    packet.sendToServer(Protocol1_21_2To1_21.class);
-                    int count = MOVE_TRACE_TICK_END_COUNT.incrementAndGet();
-                    traceOutgoing(user, "CLIENT_TICK_END", x, y, z, 0, lastInputFlags(user), count);
-                } catch (Throwable throwable) {
-                    logMovementFailure("could not send CLIENT_TICK_END", throwable);
-                }
+
+        long now = System.nanoTime();
+        while (true) {
+            long previous = LAST_CUSTOM_TICK_END_NANOS.get();
+            if (previous != 0L && now - previous < CUSTOM_TICK_END_MIN_INTERVAL_NANOS) {
+                return;
             }
-        });
+            if (LAST_CUSTOM_TICK_END_NANOS.compareAndSet(previous, now)) {
+                break;
+            }
+        }
+
+        LocalPlayer player = minecraft.player;
+        double x = player == null ? 0.0D : player.getX();
+        double y = player == null ? 0.0D : player.getY();
+        double z = player == null ? 0.0D : player.getZ();
+        try {
+            PacketWrapper packet = PacketWrapper.create(ServerboundPackets1_21_2.CLIENT_TICK_END, user);
+            packet.sendToServer(Protocol1_21_2To1_21.class);
+            int count = MOVE_TRACE_TICK_END_COUNT.incrementAndGet();
+            traceOutgoing(user, "CLIENT_TICK_END", x, y, z, 0, lastInputFlags(user), count);
+        } catch (Throwable throwable) {
+            LAST_CUSTOM_TICK_END_NANOS.compareAndSet(now, 0L);
+            logMovementFailure("could not send custom CLIENT_TICK_END", throwable);
+        }
     }
 
     private static void logMovementFailure(String message, Throwable throwable) {
+        String cause = throwable == null ? "unknown"
+            : throwable.getClass().getSimpleName() + ": " + String.valueOf(throwable.getMessage());
         if (MOVE_TRACE_ACTIVE.get()) {
-            String cause = throwable == null ? "unknown"
-                : throwable.getClass().getSimpleName() + ": " + String.valueOf(throwable.getMessage());
             traceMove("EXCEPTION " + message + " cause=" + cause);
         } else if (MOVEMENT_FAILURE_LOGGED.compareAndSet(false, true)) {
-            LOGGER.error("[VIA MOVEMENT] " + message, throwable);
+            LOGGER.error("[VIA MOVEMENT] " + message + " cause=" + cause, throwable);
         }
     }
 

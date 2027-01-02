@@ -24,7 +24,7 @@ public abstract class ViaBridgeEntityPacketRewriterMixin {
     )
     private void offlimits$preserveHorizontalCollision(PacketWrapper wrapper, CallbackInfo ci) {
         UserConnection user = wrapper.user();
-        if (!ViaForgeBridge.isModernTarget(user)) {
+        if (!ViaForgeBridge.customHorizColEnabled() || !ViaForgeBridge.isModernTarget(user)) {
             return;
         }
 

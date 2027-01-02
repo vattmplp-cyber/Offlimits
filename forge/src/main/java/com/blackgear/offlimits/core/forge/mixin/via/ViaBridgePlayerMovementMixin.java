@@ -17,6 +17,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ViaBridgePlayerMovementMixin {
     @Inject(method = "sendPosition()V", at = @At("HEAD"))
     private void offlimits$capturePlayerInput(CallbackInfo ci) {
+        if (!ViaForgeBridge.customPlayerInputEnabled()) {
+            return;
+        }
         LocalPlayer player = (LocalPlayer) (Object) this;
         Input input = ((ViaBridgeLocalPlayerAccessor) player).offlimits$getInput();
         if (input == null) {
@@ -47,5 +50,10 @@ public abstract class ViaBridgePlayerMovementMixin {
         boolean horizontalCollision =
             ((ViaBridgeEntityAccessor) player).offlimits$isHorizontalCollision();
         ViaForgeBridge.capturePlayerInput(flags, horizontalCollision);
+    }
+
+    @Inject(method = "sendPosition()V", at = @At("TAIL"))
+    private void offlimits$sendTickEndAfterMovement(CallbackInfo ci) {
+        ViaForgeBridge.sendClientTickEnd();
     }
 }
